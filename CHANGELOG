@@ -67,6 +67,7 @@
     {#} Fix IRC connections through ZNC being dropped while slftp is busy reading a backlog; a keepalive PING is now
         sent at least every minute
     {#} Fix news dupecheck re-adding duplicates younger than 7 days as unread, e.g. TVMaze messages
+    {#} Fix a memory leak
     {+} Enable SFV check to avoid sending wrong files. Set sections in SFVRelease in [taskrace] of slftp.ini
     {+} Enable locks with timeout in slftp.ini section 'debug' setting 'event_based_locking'. This is to debug deadlocks and
         will raise an exception with some info about which thread and code is blocking a lock.

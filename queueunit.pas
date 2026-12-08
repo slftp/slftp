@@ -1215,6 +1215,7 @@ procedure TQueueThread.AddTask(t: TTask);
 var
   tname: String;
   fCheckSiteSlotsSite: TSite;
+  fConsoleUid, fConsoleName: String;
 begin
   try
     fCheckSiteSlotsSite := nil;
@@ -1280,6 +1281,9 @@ begin
         end;
       end;
 
+      // read them while holding main_lock: after Leave the task can be executed and freed by other threads
+      fConsoleUid := t.UidText;
+      fConsoleName := t.Name;
     finally
       main_lock.Leave;
     end;
@@ -1318,7 +1322,7 @@ begin
   begin
     CheckSiteSlots(fCheckSiteSlotsSite);
   end;
-  AddTaskToConsole(t);
+  Console_QueueAdd(fConsoleUid, fConsoleName);
 end;
 
 procedure TQueueThread.RemoveRaceTasks(const pazo_id: integer; const sitename: String);
