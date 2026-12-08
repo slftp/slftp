@@ -1193,22 +1193,11 @@ begin
 end;
 
 
+{ Shows a task in the console queue window.
+  @param(aTask task to show; the caller must hold the queue's main_lock, so that it cannot be freed meanwhile) }
 procedure AddTaskToConsole(const aTask: TTask);
-var
-  fTaskUid, fTaskName: string;
 begin
-  try
-    fTaskUid := aTask.UidText;
-    fTaskName := aTask.Name;
-  except
-    on e: Exception do
-    begin
-      // it seems this could happen when the task has been freed already (because we are not inside queue lock here).
-      Debug(dpSpam, section, Format('[EXCEPTION] AddTaskToConsole task not available : %s', [e.Message]));
-      exit;
-    end;
-  end;
-  Console_QueueAdd(fTaskUid, Format('%s', [fTaskName]));
+  Console_QueueAdd(aTask.UidText, aTask.Name);
 end;
 
 procedure TQueueThread.AddTask(t: TTask);
