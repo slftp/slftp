@@ -95,7 +95,9 @@ uses
   sltimerTests,
   ruleconditions.tvTests,
   pazoTests,
-  newsTests;
+  newsTests,
+  routeconfigTests,
+  statsunitTests;
 
 // allow more user mode address space
 {$SetPEFlags $20}

@@ -2604,24 +2604,6 @@ begin
   end;
 end;
 
-function _RouteMatchesExpected(const aStored, aExpected: String): boolean;
-var
-  fInfo: TSpeedFromRouteInfo;
-  fParts: TArray<String>;
-  fSpeed: Integer;
-begin
-  if aExpected = 'none' then
-    Exit(aStored = '');
-  if aStored = '' then
-    Exit(False);
-  fParts := aExpected.Split([',']);
-  if (Length(fParts) <> 4) or not TryStrToInt(fParts[0], fSpeed) then
-    Exit(False);
-  fInfo := TSpeedFromRouteInfo.CreateFromConfigString(aStored);
-  Result := (fInfo.Speed = fSpeed) and (fInfo.Locked = (fParts[1] = '1'))
-    and (fInfo.AffilOnly = (fParts[2] = '1')) and (fInfo.NoAffil = (fParts[3] = '1'));
-end;
-
 function TApiSitesServiceImpl.SetSiteRoute(const SourceSite, DestSite: RawUTF8;
   Speed: integer; Locked, AffilOnly, NoAffil: boolean; const Expected: RawUTF8): boolean;
 var
@@ -2657,7 +2639,7 @@ begin
 
     glRouteWriteLock.Enter('SetSiteRoute');
     try
-      if (Expected <> '') and not _RouteMatchesExpected(
+      if (Expected <> '') and not RouteMatchesExpected(
         sitesdat.ReadString('site-' + srcName, 'speed-from-' + dstName, ''), UTF8ToString(Expected)) then
       begin
         Debug(dpMessage, section, Format('SetSiteRoute %s -> %s refused: route changed since it was read', [srcName, dstName]));

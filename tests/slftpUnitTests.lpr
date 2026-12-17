@@ -68,7 +68,9 @@ uses
   pazoTests,
   mycryptoTests,
   mormot.db.sql.sqlite3,
-  newsTests;
+  newsTests,
+  routeconfigTests,
+  statsunitTests;
 
 {* returns the value of the --junit=<filename> command line option
    @returns(the file name, or empty string if the option is not present) *}

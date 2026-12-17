@@ -31,6 +31,12 @@ type
       constructor Create(const aSpeedInfo: TSpeedFromRouteInfo);
   end;
 
+{ Checks the route stored in sites.dat against the state a client expects before it writes.
+  @param(aStored config string of the stored route, empty if there is no route)
+  @param(aExpected 'none' if no route must exist, otherwise 'speed,locked,affilonly,noaffil' with flags 0 or 1, e.g. '5,0,1,0')
+  @returns(@true if the stored route is exactly the expected one, @false if it differs or aExpected is malformed) }
+function RouteMatchesExpected(const aStored, aExpected: String): Boolean;
+
 implementation
 
 uses SysUtils;
@@ -97,6 +103,40 @@ end;
 constructor TSpeedFromRouteInfoObjectWrapper.Create(const aSpeedInfo: TSpeedFromRouteInfo);
 begin
   FSpeedInfo := aSpeedInfo;
+end;
+
+function RouteMatchesExpected(const aStored, aExpected: String): Boolean;
+var
+  fInfo: TSpeedFromRouteInfo;
+  fFields: array[0..3] of String;
+  fRest: String;
+  fPos, i, fSpeed: Integer;
+begin
+  if aExpected = 'none' then
+    Exit(aStored = '');
+  if aStored = '' then
+    Exit(False);
+
+  fRest := aExpected;
+  for i := 0 to 2 do
+  begin
+    fPos := Pos(',', fRest);
+    if fPos = 0 then
+      Exit(False);
+    fFields[i] := Copy(fRest, 1, fPos - 1);
+    fRest := Copy(fRest, fPos + 1, MaxInt);
+  end;
+  fFields[3] := fRest;
+
+  if not TryStrToInt(fFields[0], fSpeed) then
+    Exit(False);
+  for i := 1 to 3 do
+    if (fFields[i] <> '0') and (fFields[i] <> '1') then
+      Exit(False);
+
+  fInfo := TSpeedFromRouteInfo.CreateFromConfigString(aStored);
+  Result := (fInfo.Speed = fSpeed) and (fInfo.Locked = (fFields[1] = '1')) and
+    (fInfo.AffilOnly = (fFields[2] = '1')) and (fInfo.NoAffil = (fFields[3] = '1'));
 end;
 
 end.
