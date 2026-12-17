@@ -57,7 +57,7 @@ Sites (ApiSitesService)
 - SetSiteConfig: Body {"SiteName":"<name>", "Config":{...}}. Sets misc options (autobnctest, country, etc).
 - RunSiteAutoRules: Body {"SiteName":"<name>"}
 - GetSiteRoutes: Body {"SiteName":"<name>"}
-- SetSiteRoute: Body {"SourceSite":"...", "DestSite":"...", "Speed":<int>, "Locked":bool, "AffilOnly":bool, "NoAffil":bool} (Updates the route configuration inside the respective site section)
+- SetSiteRoute: Body {"SourceSite":"...", "DestSite":"...", "Speed":<int>, "Locked":bool, "AffilOnly":bool, "NoAffil":bool, "Expected":"..."} (Updates the route configuration inside the respective site section. Optional Expected makes the write conditional: "none" requires that no route exists, "speed,locked,affilonly,noaffil" such as "5,0,1,0" requires that exact stored route. A mismatch returns false and writes nothing. Omit it to write unconditionally.)
 - TestSite: Body {"SiteName":"<name>"}
 - ResolveHostname: Body {"Hostname":"..."}
 - GhostSite: Body {"SiteName":"<name>"}
@@ -94,6 +94,20 @@ Stats (ApiStatsService)
 Races (ApiRacesService)
 - GetRaces: Body {"Page":<int>, "PageSize":<int>, "SinceUnix":<int>}
 - GetReleaseTransfers: Body {"Release":"...", "Page":<int>, "PageSize":<int>, "SinceUnix":<int>}
+- GetRaceReleases: Body {"Page":<int>, "PageSize":<int>, "SinceUnix":<int>,
+  "Search":"release name substring", "Sections":"section1,section2"}.
+  Returns paged release totals and the list of recorded sections. Each item
+  includes Release, Section (all sections of the matching transfers, comma separated), EarliestTsUnix, LatestTsUnix, TransferCount and
+  SumSizeBytes. SinceUnix applies to the latest file time within the selected
+  sections. Totals include all retained transfers for each matching release
+  within those sections. Use 0 for all history and empty strings for no filter.
+- GetRaceReleaseDetails: Body {"Release":"...", "Page":<int>, "PageSize":<int>,
+  "Sections":"section1,section2", "Search":"file, site or section substring",
+  "Destination":"receiving site name"}. Returns paged transfer rows and a
+  sites array with Site, TransferCount and SumSizeBytes per receiving site.
+  Sections applies to both. Search and Destination apply to the transfer rows.
+  Both endpoints include enabled, error, page, pageSize and hasMore. PageSize
+  defaults to 100 and is capped at 500.
 
 IRC (ApiIrcService)
 - GetNetworks: Returns networks.

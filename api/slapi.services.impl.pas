@@ -94,7 +94,7 @@ type
     function RunSiteAutoRules(const SiteName: RawUTF8): boolean;
     function GetSiteRoutes(const SiteName: RawUTF8; out Routes: TApiSiteRoutes): boolean;
     function SetSiteRoute(const SourceSite, DestSite: RawUTF8; Speed: integer;
-                          Locked, AffilOnly, NoAffil: boolean): boolean;
+                          Locked, AffilOnly, NoAffil: boolean; const Expected: RawUTF8): boolean;
     function TestSite(const SiteName: RawUTF8): boolean;
     function ResolveHostname(const Hostname: RawUTF8): RawUTF8;
     function GhostSite(const SiteName: RawUTF8): boolean;
@@ -154,6 +154,12 @@ type
   public
     function GetRaces(const Page: integer; const PageSize: integer; const SinceUnix: Int64): RawJSON;
     function GetReleaseTransfers(const Release: RawUTF8; const Page: integer; const PageSize: integer; const SinceUnix: Int64): RawJSON;
+
+    function GetRaceReleases(const Page, PageSize: integer; const SinceUnix: Int64;
+      const Search, Sections: RawUTF8): RawJSON;
+
+    function GetRaceReleaseDetails(const Release: RawUTF8; const Page, PageSize: integer;
+      const Sections, Search, Destination: RawUTF8): RawJSON;
   end;
 
   { IRC Service Implementation }
@@ -400,6 +406,7 @@ var
   glSiteCreditsCache: TDictionary<string, TSiteCreditsCacheEntry>;
   
   glBrowserCacheLock: TSlCriticalSection2;
+  glRouteWriteLock: TSlCriticalSection2;
   glBrowserCache: TObjectDictionary<string, TBrowserCacheEntry>;
   glPrecatcherDebugCaptureLock: TSlCriticalSection2;
   glSystemStatusQueueSizeMax: integer = 0;
@@ -2597,8 +2604,26 @@ begin
   end;
 end;
 
+function _RouteMatchesExpected(const aStored, aExpected: String): boolean;
+var
+  fInfo: TSpeedFromRouteInfo;
+  fParts: TArray<String>;
+  fSpeed: Integer;
+begin
+  if aExpected = 'none' then
+    Exit(aStored = '');
+  if aStored = '' then
+    Exit(False);
+  fParts := aExpected.Split([',']);
+  if (Length(fParts) <> 4) or not TryStrToInt(fParts[0], fSpeed) then
+    Exit(False);
+  fInfo := TSpeedFromRouteInfo.CreateFromConfigString(aStored);
+  Result := (fInfo.Speed = fSpeed) and (fInfo.Locked = (fParts[1] = '1'))
+    and (fInfo.AffilOnly = (fParts[2] = '1')) and (fInfo.NoAffil = (fParts[3] = '1'));
+end;
+
 function TApiSitesServiceImpl.SetSiteRoute(const SourceSite, DestSite: RawUTF8;
-  Speed: integer; Locked, AffilOnly, NoAffil: boolean): boolean;
+  Speed: integer; Locked, AffilOnly, NoAffil: boolean; const Expected: RawUTF8): boolean;
 var
   srcSite, dstSite: TSite;
   fSpeedInfo: TSpeedFromRouteInfo;
@@ -2630,23 +2655,35 @@ begin
     if AffilOnly and NoAffil then
       Exit;
 
-    if Speed > 0 then
-    begin
-      fSpeedInfo.Speed := Speed;
-      fSpeedInfo.Locked := Locked;
-      fSpeedInfo.AffilOnly := AffilOnly;
-      fSpeedInfo.NoAffil := NoAffil;
-      sitesdat.WriteString('site-' + srcName, 'speed-from-' + dstName, fSpeedInfo.ToConfigString);
-    end
-    else
-    begin
-      sitesdat.DeleteKey('site-' + srcName, 'speed-from-' + dstName);
+    glRouteWriteLock.Enter('SetSiteRoute');
+    try
+      if (Expected <> '') and not _RouteMatchesExpected(
+        sitesdat.ReadString('site-' + srcName, 'speed-from-' + dstName, ''), UTF8ToString(Expected)) then
+      begin
+        Debug(dpMessage, section, Format('SetSiteRoute %s -> %s refused: route changed since it was read', [srcName, dstName]));
+        Exit;
+      end;
+
+      if Speed > 0 then
+      begin
+        fSpeedInfo.Speed := Speed;
+        fSpeedInfo.Locked := Locked;
+        fSpeedInfo.AffilOnly := AffilOnly;
+        fSpeedInfo.NoAffil := NoAffil;
+        sitesdat.WriteString('site-' + srcName, 'speed-from-' + dstName, fSpeedInfo.ToConfigString);
+      end
+      else
+      begin
+        sitesdat.DeleteKey('site-' + srcName, 'speed-from-' + dstName);
+      end;
+
+      srcSite.UpdateSpeedFromCache;
+
+      if sitesdat <> nil then
+        sitesdat.UpdateFile;
+    finally
+      glRouteWriteLock.Leave;
     end;
-
-    srcSite.UpdateSpeedFromCache;
-
-    if sitesdat <> nil then
-      sitesdat.UpdateFile;
 
     Result := True;
   except
@@ -4041,6 +4078,18 @@ function TApiRacesServiceImpl.GetReleaseTransfers(const Release: RawUTF8; const 
   const SinceUnix: Int64): RawJSON;
 begin
   Result := StatsGetReleaseRacesJson(UTF8ToString(Release), Page, PageSize, SinceUnix);
+end;
+
+function TApiRacesServiceImpl.GetRaceReleases(const Page, PageSize: integer; const SinceUnix: Int64;
+  const Search, Sections: RawUTF8): RawJSON;
+begin
+  Result := StatsGetRaceReleasesJson(Page, PageSize, SinceUnix, Search, Sections);
+end;
+
+function TApiRacesServiceImpl.GetRaceReleaseDetails(const Release: RawUTF8; const Page, PageSize: integer;
+  const Sections, Search, Destination: RawUTF8): RawJSON;
+begin
+  Result := StatsGetRaceReleaseDetailsJson(Release, Page, PageSize, Sections, Search, Destination);
 end;
 
 function TApiIrcServiceImpl.GetNetworks: RawJSON;
@@ -7075,6 +7124,7 @@ initialization
   glSiteCreditsCacheLock := TSlCriticalSection2.Create('ApiSiteCreditsCache');
   glSiteCreditsCache := TDictionary<string, TSiteCreditsCacheEntry>.Create;
   glBrowserCacheLock := TSlCriticalSection2.Create('ApiBrowserCache');
+  glRouteWriteLock := TSlCriticalSection2.Create('ApiRouteWrite');
   glBrowserCache := TObjectDictionary<string, TBrowserCacheEntry>.Create([doOwnsValues]);
   glPrecatcherDebugCaptureLock := TSlCriticalSection2.Create('ApiPrecatcherDebugCapture');
   GlApiTaskToPazoIdLock := TSLCriticalSection2.Create('ApiTaskMap');
@@ -7089,6 +7139,7 @@ finalization
   glSiteCreditsCacheLock.Free;
   glBrowserCache.Free;
   glBrowserCacheLock.Free;
+  glRouteWriteLock.Free;
   glPrecatcherDebugCaptureLock.Free;
   GlApiTaskToPazoId.Free;
   GlApiTaskToPazoIdLock.Free;

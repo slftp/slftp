@@ -115,6 +115,27 @@ function StatsGetRecentRacesJson(const aPage: integer; const aPageSize: integer;
   @returns(JSON object with enabled/error/items) }
 function StatsGetReleaseRacesJson(const aRelease: String; const aPage: integer; const aPageSize: integer; const aSinceUnix: Int64): RawJSON;
 
+{ @abstract(Returns paged native release aggregates matching the search and comma-separated sections)
+  @param(aPage page number)
+  @param(aPageSize number of releases)
+  @param(aSinceUnix earliest last-recorded file time in Unix seconds; 0 includes all history)
+  @param(aSearch release name substring)
+  @param(aSections comma-separated section names; empty includes all sections)
+  @returns(JSON page with release aggregates and historical sections) }
+function StatsGetRaceReleasesJson(const aPage, aPageSize: integer; const aSinceUnix: Int64;
+  const aSearch, aSections: RawUTF8): RawJSON;
+
+{ @abstract(Returns a page of native transfers and full destination totals for one release)
+  @param(aRelease release name)
+  @param(aPage page number)
+  @param(aPageSize number of transfers)
+  @param(aSections comma-separated section names; empty includes all sections)
+  @param(aSearch file, site or section substring)
+  @param(aDestination receiving site filter)
+  @returns(JSON page with transfer rows and destination totals) }
+function StatsGetRaceReleaseDetailsJson(const aRelease: RawUTF8; const aPage, aPageSize: integer;
+  const aSections, aSearch, aDestination: RawUTF8): RawJSON;
+
 { Creates a backup of stats-database - this is needed because the file is in use and can't be copied
   @param(aPath path where the backup should be stored in the filesystem with last slash, e.g. /path/to/file/)
   @param(aFileName filename including fileextension) }
@@ -625,12 +646,12 @@ begin
     begin
       fSinceDt := UnixToDateTime(aSinceUnix, False);
       fSinceIso := DateToIso8601(fSinceDt, False);
-      fWhereSql := StringToUTF8(Format('timestamp >= ? order by timestamp desc limit %d offset %d', [fPageSize, fOffset]));
+      fWhereSql := StringToUTF8(Format('timestamp >= ? order by StatsRecord.RowID desc limit %d offset %d', [fPageSize, fOffset]));
       fStatsRec := TSQLStatsRecord.CreateAndFillPrepareJoined(ORMStatsDB.Client, fWhereSql, [], [fSinceIso]);
     end
     else
     begin
-      fWhereSql := StringToUTF8(Format('1=1 order by timestamp desc limit %d offset %d', [fPageSize, fOffset]));
+      fWhereSql := StringToUTF8(Format('1=1 order by StatsRecord.RowID desc limit %d offset %d', [fPageSize, fOffset]));
       fStatsRec := TSQLStatsRecord.CreateAndFillPrepareJoined(ORMStatsDB.Client, fWhereSql, [], []);
     end;
     try
@@ -758,6 +779,202 @@ begin
   end;
 
   TDocVariantData(fResultDoc).AddValue('items', fItemsVar);
+  Result := VariantSaveJSON(fResultDoc);
+end;
+
+const
+  RACE_TRANSFER_JOIN = ' FROM StatsRecord s JOIN FileInfoRecord f ON f.ID = s.FileInfoRec' +
+    ' LEFT JOIN SectionRecord sec ON sec.ID = s.SectionRec';
+  RACE_DESTINATION_JOIN = ' LEFT JOIN SitesRecord dst ON dst.ID = s.DstSiteRec';
+
+function _RaceSectionFilter(const aSections: RawUTF8): RawUTF8;
+var
+  fPart: String;
+  fSections: RawUTF8;
+begin
+  fSections := '';
+  for fPart in UTF8ToString(aSections).Split([',']) do
+    if Trim(fPart) <> '' then
+    begin
+      if fSections <> '' then
+        fSections := fSections + ',';
+      fSections := fSections + QuotedStr(StringToUTF8(Trim(fPart)));
+    end;
+  Result := '';
+  if fSections <> '' then
+    Result := ' AND sec.Section IN (' + fSections + ')';
+end;
+
+procedure _ReadRaceRows(const aSql: RawUTF8; out aRows: TDocVariantData);
+var
+  fJson: RawUTF8;
+  fRowCount: PtrInt;
+begin
+  fRowCount := 0;
+  fJson := ORMStatsDB.DB.ExecuteJson(aSql, True, @fRowCount);
+  if fJson = '' then
+    raise Exception.Create('Unable to query the race stats database');
+  if fRowCount = 0 then
+    aRows.InitFast(dvArray)
+  else if not aRows.InitJson(fJson, JSON_FAST) or not aRows.IsArray then
+    raise Exception.Create('Invalid response from the race stats database');
+end;
+
+function _RaceHistoryPage(const aPage, aPageSize: integer; out aPageSizeUsed: integer;
+  out aLimit: RawUTF8): variant;
+var
+  fPage: integer;
+begin
+  fPage := aPage;
+  if fPage < 1 then
+    fPage := 1;
+  aPageSizeUsed := aPageSize;
+  if aPageSizeUsed < 1 then
+    aPageSizeUsed := 100
+  else if aPageSizeUsed > 500 then
+    aPageSizeUsed := 500;
+  aLimit := FormatUtf8(' LIMIT % OFFSET %', [aPageSizeUsed + 1, Int64(fPage - 1) * aPageSizeUsed]);
+  TDocVariant.New(Result);
+  TDocVariantData(Result).AddValue('enabled', IsStatsDatabaseActive);
+  TDocVariantData(Result).AddValue('page', fPage);
+  TDocVariantData(Result).AddValue('pageSize', aPageSizeUsed);
+end;
+
+function _RaceRecordedTime(const aIso: RawUTF8): Int64;
+var
+  fTime: TDateTime;
+begin
+  Result := 0;
+  if TryISO8601ToDate(UTF8ToString(aIso), fTime, False) then
+    Result := DateTimeToUnix(fTime, False);
+end;
+
+function StatsGetRaceReleasesJson(const aPage, aPageSize: integer; const aSinceUnix: Int64;
+  const aSearch, aSections: RawUTF8): RawJSON;
+var
+  fPageSize: integer;
+  fLimit, fWhere, fHaving, fSearch, fError: RawUTF8;
+  fRows: TDocVariantData;
+  fRow: PDocVariantData;
+  fResultDoc, fItems, fSections: variant;
+  fHasMore: Boolean;
+  i: integer;
+begin
+  fResultDoc := _RaceHistoryPage(aPage, aPageSize, fPageSize, fLimit);
+  TDocVariantData(fItems).InitFast(dvArray);
+  TDocVariantData(fSections).InitFast(dvArray);
+  fHasMore := False;
+  fError := '';
+  if not IsStatsDatabaseActive then
+    fError := 'stats disabled'
+  else
+    try
+      fWhere := ' WHERE f.ReleaseName <> ''''' + _RaceSectionFilter(aSections);
+      fSearch := QuotedStr(StringToUTF8(Trim(UTF8ToString(aSearch))));
+      if fSearch <> '''''' then
+        fWhere := fWhere + ' AND instr(lower(f.ReleaseName), lower(' + fSearch + ')) > 0';
+      fHaving := '';
+      if aSinceUnix > 0 then
+        fHaving := ' HAVING MAX(f.TimeStamp) >= ' + QuotedStr(DateToIso8601(UnixToDateTime(aSinceUnix, False), False));
+
+      _ReadRaceRows('SELECT f.ReleaseName AS Release, COALESCE(GROUP_CONCAT(DISTINCT sec.Section), '''') AS Section,' +
+        ' MIN(f.TimeStamp) AS Earliest, MAX(f.TimeStamp) AS Latest,' +
+        ' COUNT(*) AS TransferCount, COALESCE(SUM(f.FileSize), 0) AS SumSizeBytes' +
+        RACE_TRANSFER_JOIN + fWhere + ' GROUP BY f.ReleaseName' + fHaving +
+        ' ORDER BY Latest DESC, f.ReleaseName ASC' + fLimit, fRows);
+      fHasMore := fRows.Count > fPageSize;
+      for i := 0 to fRows.Count - 1 do
+      begin
+        if i = fPageSize then
+          Break;
+        fRow := _Safe(fRows.Values[i]);
+        TDocVariantData(fItems).AddItem(_ObjFast([
+          'Release', fRow^.U['Release'], 'Section', fRow^.U['Section'],
+          'EarliestTsUnix', _RaceRecordedTime(fRow^.U['Earliest']),
+          'LatestTsUnix', _RaceRecordedTime(fRow^.U['Latest']),
+          'TransferCount', fRow^.I['TransferCount'], 'SumSizeBytes', fRow^.I['SumSizeBytes']]));
+      end;
+      _ReadRaceRows('SELECT Section FROM SectionRecord WHERE Section <> '''' ORDER BY Section', fRows);
+      for i := 0 to fRows.Count - 1 do
+        TDocVariantData(fSections).AddItem(_Safe(fRows.Values[i])^.U['Section']);
+    except
+      on E: Exception do
+      begin
+        Debug(dpError, section, Format('[EXCEPTION] StatsGetRaceReleasesJson: %s', [E.Message]));
+        fError := StringToUTF8(E.Message);
+      end;
+    end;
+  TDocVariantData(fResultDoc).AddValue('error', fError);
+  TDocVariantData(fResultDoc).AddValue('hasMore', fHasMore);
+  TDocVariantData(fResultDoc).AddValue('items', fItems);
+  TDocVariantData(fResultDoc).AddValue('sections', fSections);
+  Result := VariantSaveJSON(fResultDoc);
+end;
+
+function StatsGetRaceReleaseDetailsJson(const aRelease: RawUTF8; const aPage, aPageSize: integer;
+  const aSections, aSearch, aDestination: RawUTF8): RawJSON;
+var
+  fPageSize: integer;
+  fLimit, fWhere, fSearch, fRelease, fError: RawUTF8;
+  fRows: TDocVariantData;
+  fRow: PDocVariantData;
+  fResultDoc, fItems, fSites: variant;
+  fHasMore: Boolean;
+  i: integer;
+begin
+  fResultDoc := _RaceHistoryPage(aPage, aPageSize, fPageSize, fLimit);
+  TDocVariantData(fItems).InitFast(dvArray);
+  TDocVariantData(fSites).InitFast(dvArray);
+  fHasMore := False;
+  fError := '';
+  fRelease := StringToUTF8(Trim(UTF8ToString(aRelease)));
+  if not IsStatsDatabaseActive then
+    fError := 'stats disabled'
+  else if fRelease = '' then
+    fError := 'release required'
+  else
+    try
+      fWhere := ' WHERE f.ReleaseName = ' + QuotedStr(fRelease) + _RaceSectionFilter(aSections);
+      _ReadRaceRows('SELECT dst.Name AS Site, COUNT(*) AS TransferCount,' +
+        ' COALESCE(SUM(f.FileSize), 0) AS SumSizeBytes' + RACE_TRANSFER_JOIN + RACE_DESTINATION_JOIN +
+        fWhere + ' AND dst.Name <> '''' GROUP BY dst.Name ORDER BY SumSizeBytes DESC, dst.Name ASC', fRows);
+      TDocVariantData(fSites) := fRows;
+
+      if aDestination <> '' then
+        fWhere := fWhere + ' AND dst.Name = ' + QuotedStr(aDestination);
+      fSearch := QuotedStr(StringToUTF8(Trim(UTF8ToString(aSearch))));
+      if fSearch <> '''''' then
+        fWhere := fWhere + FormatUtf8(' AND (instr(lower(f.FileName), lower(%)) > 0' +
+          ' OR instr(lower(src.Name), lower(%)) > 0 OR instr(lower(dst.Name), lower(%)) > 0' +
+          ' OR instr(lower(sec.Section), lower(%)) > 0)', [fSearch, fSearch, fSearch, fSearch]);
+
+      _ReadRaceRows('SELECT s.ID AS Id, f.TimeStamp AS Recorded, COALESCE(src.Name, '''') AS SrcSite,' +
+        ' COALESCE(dst.Name, '''') AS DstSite, COALESCE(sec.Section, '''') AS Section,' +
+        ' f.ReleaseName AS Release, f.FileName AS FileName, f.FileSize AS SizeBytes' +
+        RACE_TRANSFER_JOIN + RACE_DESTINATION_JOIN + ' LEFT JOIN SitesRecord src ON src.ID = s.SrcSiteRec' +
+        fWhere + ' ORDER BY f.TimeStamp DESC, s.ID DESC' + fLimit, fRows);
+      fHasMore := fRows.Count > fPageSize;
+      for i := 0 to fRows.Count - 1 do
+      begin
+        if i = fPageSize then
+          Break;
+        fRow := _Safe(fRows.Values[i]);
+        TDocVariantData(fItems).AddItem(_ObjFast([
+          'Id', fRow^.I['Id'], 'TsUnix', _RaceRecordedTime(fRow^.U['Recorded']),
+          'SrcSite', fRow^.U['SrcSite'], 'DstSite', fRow^.U['DstSite'], 'Section', fRow^.U['Section'],
+          'Release', fRow^.U['Release'], 'FileName', fRow^.U['FileName'], 'SizeBytes', fRow^.I['SizeBytes']]));
+      end;
+    except
+      on E: Exception do
+      begin
+        Debug(dpError, section, Format('[EXCEPTION] StatsGetRaceReleaseDetailsJson: %s', [E.Message]));
+        fError := StringToUTF8(E.Message);
+      end;
+    end;
+  TDocVariantData(fResultDoc).AddValue('error', fError);
+  TDocVariantData(fResultDoc).AddValue('hasMore', fHasMore);
+  TDocVariantData(fResultDoc).AddValue('items', fItems);
+  TDocVariantData(fResultDoc).AddValue('sites', fSites);
   Result := VariantSaveJSON(fResultDoc);
 end;
 

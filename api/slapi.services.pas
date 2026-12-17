@@ -139,8 +139,11 @@ type
     /// Returns speed routes for a site
     function GetSiteRoutes(const SiteName: RawUTF8; out Routes: TApiSiteRoutes): boolean;
 
+    /// Expected is optional: '' writes unconditionally, 'none' requires that no
+    /// route exists, otherwise 'speed,locked,affilonly,noaffil' (e.g. '5,0,1,0')
+    /// must match the stored route. The check and the write are one step.
     function SetSiteRoute(const SourceSite, DestSite: RawUTF8; Speed: integer;
-                          Locked, AffilOnly, NoAffil: boolean): boolean;
+                          Locked, AffilOnly, NoAffil: boolean; const Expected: RawUTF8): boolean;
 
     /// POST /api/sites/{name}/test
     /// Tests site connection
@@ -291,6 +294,14 @@ type
 
     /// Returns raced file entries for a given release (paged)
     function GetReleaseTransfers(const Release: RawUTF8; const Page: integer; const PageSize: integer; const SinceUnix: Int64): RawJSON;
+
+    /// Returns paged release aggregates from the native stats database
+    function GetRaceReleases(const Page, PageSize: integer; const SinceUnix: Int64;
+      const Search, Sections: RawUTF8): RawJSON;
+
+    /// Returns paged file transfers and destination totals for a release
+    function GetRaceReleaseDetails(const Release: RawUTF8; const Page, PageSize: integer;
+      const Sections, Search, Destination: RawUTF8): RawJSON;
   end;
 
   { IRC Management API }
