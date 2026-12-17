@@ -1,5 +1,7 @@
 import {
-  SimpleGrid,
+  Badge,
+  Button,
+  Menu,
   Card,
   Text,
   Title,
@@ -9,7 +11,6 @@ import {
   Stack,
   Loader,
   Alert,
-  Badge,
   Table,
   ScrollArea,
   Modal,
@@ -27,17 +28,34 @@ import {
   IconAlertTriangle,
   IconServer,
   IconActivity,
-  IconCpu,
-  IconHash,
+  IconChevronDown,
+  IconFolderBolt,
+  IconGauge,
+  IconRoute,
   IconBrandGitlab,
 } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import type { SystemStatus, IssuesSummary } from '../api/client';
 import { commitsBehind, gitlabCommitsQuery, parseRunningCommit } from '../api/gitlabClient';
 import { useMemo, useState } from 'react';
-import { StatCard, MiniStatCard } from '../components/StatCard';
+import { DashCard } from '../components/DashCard';
+import { PageHeader } from '../components/PageHeader';
+import { useTheme } from '../context/ThemeContext';
+import { MetricHistory } from '../components/MetricHistory';
+import { RouteActivity } from '../components/RouteActivity';
+import '../components/palette.css';
+import './Dashboard.css';
+
+const HISTORY_WINDOW_MS = 15 * 60 * 1000;
+
+interface StatusSample {
+  at: number;
+  queueSize: number;
+  dirlistRate: number;
+  load: number | undefined;
+}
 
 interface ReleaseInfo {
   ReleaseName: string;
@@ -84,14 +102,25 @@ interface ReleaseDetails {
 }
 
 
+const pollOptions = [2000, 5000, 10000, 30000];
+
 export function Dashboard() {
   const navigate = useNavigate();
+  const { currentTheme } = useTheme();
+  const isLight = currentTheme === 'light';
+  const [live, setLive] = useState(true);
+  const [pollMs, setPollMs] = useState(5000);
   const [selectedPazoId, setSelectedPazoId] = useState<number | null>(null);
   const [modalOpened, setModalOpened] = useState(false);
+  const [statusHistory, setStatusHistory] = useState<StatusSample[]>([]);
+  const openRelease = (pazoId: number) => {
+    setSelectedPazoId(pazoId);
+    setModalOpened(true);
+  };
 
   const { data: gitlabCommits } = useQuery(gitlabCommitsQuery);
 
-  const { data, isLoading, error } = useQuery({
+  const { data, dataUpdatedAt, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['systemStatus'],
     queryFn: async () => {
       const res = await apiClient.post('/ApiSystemService/GetStatus');
@@ -100,9 +129,21 @@ export function Dashboard() {
       }
       return res.data as SystemStatus;
     },
-    refetchInterval: 5000,
+    refetchInterval: live ? pollMs : false,
     refetchOnWindowFocus: false,
   });
+
+  if (data && dataUpdatedAt > (statusHistory.at(-1)?.at ?? 0)) {
+    setStatusHistory([
+      ...statusHistory.filter(sample => sample.at >= dataUpdatedAt - HISTORY_WINDOW_MS),
+      {
+        at: dataUpdatedAt,
+        queueSize: data.QueueSize,
+        dirlistRate: data.DirlistPerSecond,
+        load: data.LoadAvgAvailable ? data.LoadAvgCurrent1 : undefined,
+      },
+    ]);
+  }
 
   const { data: releasesData, isLoading: releasesLoading } = useQuery({
     queryKey: ['recentReleases'],
@@ -128,7 +169,7 @@ export function Dashboard() {
       }
       return { releases: [], total: 0 };
     },
-    refetchInterval: 30000,
+    refetchInterval: live ? 30000 : false,
     refetchOnWindowFocus: false,
   });
 
@@ -141,7 +182,7 @@ export function Dashboard() {
       }
       return res.data as IssuesSummary;
     },
-    refetchInterval: 30000,
+    refetchInterval: live ? 30000 : false,
     refetchOnWindowFocus: false,
   });
 
@@ -207,7 +248,9 @@ export function Dashboard() {
     </Center>
   );
   
-  if (error) return (
+  // Only replace the page when there is nothing to show. With a previous snapshot the
+  // page (and its LIVE/PAUSED switch) stays and a retry banner is shown instead.
+  if (error && !data) return (
     <Alert 
       icon={<IconAlertCircle size="1.25rem" />} 
       title="Connection Error" 
@@ -218,9 +261,13 @@ export function Dashboard() {
         border: '1px solid rgba(255, 77, 77, 0.3)',
       }}
     >
-      Could not connect to slftp API. Is the server running on port 8089?
+      Could not load data from the slFtp API.
       <br />
       Error: {error.message}
+      <br />
+      <Button mt="sm" size="compact-sm" variant="light" color="red" loading={isFetching} onClick={() => refetch()}>
+        Retry
+      </Button>
     </Alert>
   );
 
@@ -241,40 +288,59 @@ export function Dashboard() {
   const updatesBehind = commitsBehind(gitlabCommits, parseRunningCommit(stats.Version));
 
   const uptimeStr = formatUptime(stats.Uptime);
-  const totalSites = stats.SitesCount;
-  const sitesUpPct = totalSites > 0 ? (stats.SitesUp / totalSites) * 100 : 0;
-  const sitesUpPctRounded = Number(sitesUpPct.toFixed(1));
+  const metric = (value: string | number, details?: string) => (
+    <>
+      <Text fw="var(--fw-heavy)" className="native-kpi-figure">{value}</Text>
+      {details && <Text size="xs" c="dimmed" mt={4}>{details}</Text>}
+    </>
+  );
 
   return (
     <Stack gap="lg">
-      {/* Header Section */}
-      <Box>
-        <Group justify="space-between" align="flex-end" mb={4}>
-          <div>
-            <Text size="xs" c="dimmed" mb={2}>Welcome back,</Text>
-            <Title 
-              order={4}
-              style={{
-                background: 'linear-gradient(135deg, var(--text-gradient-start) 0%, var(--text-gradient-end) 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-              }}
-            >
-              System Overview
-            </Title>
-          </div>
-          <Badge
-            size="sm"
-            radius="md"
-            style={{
-              background: 'var(--nav-active-bg)',
-              border: '1px solid var(--nav-active-border)',
-            }}
+      <PageHeader tab="dashboard" title="Dashboard" subtitle="Live slFtp metrics and recent activity" actions={(
+        <Group gap={6}>
+          <Button
+            size="compact-sm"
+            variant="light"
+            color={live ? 'teal' : 'gray'}
+            aria-pressed={live}
+            leftSection={<span className="native-live-dot" data-live={live || undefined} aria-hidden="true" />}
+            onClick={() => setLive((active) => !active)}
           >
-            v{stats.Version}
-          </Badge>
+            {live ? 'LIVE' : 'PAUSED'}
+          </Button>
+          <Menu position="bottom-end">
+            <Menu.Target>
+              <Button size="compact-sm" variant="default" aria-label="Dashboard refresh interval"
+                rightSection={<IconChevronDown size={14} />}>
+                {pollMs / 1000}s
+              </Button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {pollOptions.map((option) => (
+                <Menu.Item key={option} onClick={() => setPollMs(option)}>
+                  {option / 1000}s
+                </Menu.Item>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
         </Group>
-      </Box>
+      )} />
+
+      {error && (
+        <Alert
+          icon={<IconAlertCircle size="1.25rem" />}
+          title="Showing the last known data"
+          color="red"
+          radius="lg"
+        >
+          The latest refresh failed: {error.message}
+          <br />
+          <Button mt="sm" size="compact-sm" variant="light" color="red" loading={isFetching} onClick={() => refetch()}>
+            Retry
+          </Button>
+        </Alert>
+      )}
 
       {/* slftp Update Available */}
       {!!updatesBehind && (
@@ -288,86 +354,82 @@ export function Dashboard() {
             <Text size="sm">
               Newer commits are available on GitLab. Pull and rebuild to catch up.
             </Text>
-            <Anchor size="sm" fw={600} onClick={() => navigate('/gitlab')}>
+            <Anchor component={Link} to="/gitlab" size="sm" fw={600}>
               View commits
             </Anchor>
           </Group>
         </Alert>
       )}
 
-      {/* Main Stats Grid */}
-      <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md">
-        <StatCard
-          title="Uptime"
-          value={uptimeStr}
-          subtitle={`Version ${stats.Version}`}
-          icon={<IconClock size="1.4rem" stroke={1.5} color="var(--text-primary)" />}
-          variant="gradient"
-        />
-
-        <StatCard
-          title="Sites Online"
-          value={`${stats.SitesUp} / ${stats.SitesCount}`}
-          subtitle={stats.SitesDown > 0 ? `${stats.SitesDown} sites offline` : 'All systems operational'}
-          icon={<IconServer size="1.4rem" stroke={1.5} color="var(--text-primary)" />}
-          iconColor="#00ff88"
-          iconGradient="linear-gradient(135deg, #00ff88 0%, #00d4ff 100%)"
-          trend={{ value: sitesUpPctRounded, isPositive: sitesUpPct > 90, showSign: false }}
-        />
-
-        <StatCard
-          title="Active Tasks"
-          value={stats.ActiveTasks}
-          subtitle={`Race: ${stats.QueueRaceCount ?? 0} · Dir: ${stats.QueueDirlistCount ?? 0} · Auto: ${stats.QueueAutoCount ?? 0} | ${stats.DirlistPerSecond?.toFixed(1) ?? 0} dir/s (peak: ${stats.DirlistPerSecondMax?.toFixed(1) ?? 0})`}
-          icon={<IconActivity size="1.4rem" stroke={1.5} color="var(--text-primary)" />}
-          iconColor="#9b59b6"
-          iconGradient="linear-gradient(135deg, #9b59b6 0%, #e74c3c 100%)"
-        />
-
-        <StatCard
-          title="Issues (24h)"
-          value={issuesSummary?.Total ?? 0}
-          subtitle={`Skip: ${issuesSummary?.Skip ?? 0} · Missing: ${issuesSummary?.MissingSection ?? 0}`}
-          icon={<IconAlertTriangle size="1.4rem" stroke={1.5} color="var(--text-primary)" />}
-          iconColor="#ffb547"
-          iconGradient="linear-gradient(135deg, #ffb547 0%, #ff6b6b 100%)"
-        />
-      </SimpleGrid>
-
-      {/* Mini Stats Row */}
-      <SimpleGrid cols={{ base: 2, sm: 3, lg: 6 }} spacing="sm">
-        {stats.LoadAvgAvailable && (
-          <MiniStatCard
-            title="Load Avg"
-            value={formatLoadAvg(stats.LoadAvgCurrent1 ?? 0, stats.LoadAvgCurrent5 ?? 0, stats.LoadAvgCurrent15 ?? 0)}
-            icon={<IconCpu size="1rem" />}
-            color="#ff8c42"
-          />
-        )}
-        {stats.LoadAvgAvailable && (
-          <MiniStatCard
-            title="Load Avg Peak"
-            value={formatLoadAvg(stats.LoadAvgPeak1 ?? 0, stats.LoadAvgPeak5 ?? 0, stats.LoadAvgPeak15 ?? 0)}
-            icon={<IconCpu size="1rem" />}
-            color="#e74c3c"
-          />
-        )}
-        <MiniStatCard
-          title="Queue Peak"
-          value={stats.QueueSizeMax ?? 0}
-          icon={<IconHash size="1rem" />}
-          color="#9b59b6"
-        />
-        {stats.NewdirDirlistReaddLoadEnabled && (
-          <MiniStatCard
-            title="Dirlist Readd"
-            value={`${stats.NewdirDirlistReaddEffective ?? 0}ms`}
-            icon={<IconActivity size="1rem" />}
-            color="#00ff88"
-          />
-        )}
-
-      </SimpleGrid>
+      <div className="dashboard-kpi-grid native-kpi-grid">
+        <div className="animate-card">
+          <DashCard label="System Version" icon={IconInfoCircle} color="#3b82f6" isLight={isLight}
+            onClick={() => navigate('/gitlab')} actionLabel="Open GitLab">
+            {metric(stats.Version)}
+          </DashCard>
+        </div>
+        <div className="animate-card" style={{ animationDelay: '55ms' }}>
+          <DashCard label="Active Sites" icon={IconServer} color="#10b981" isLight={isLight} pulse={stats.SitesUp}
+            onClick={() => navigate('/sites')} actionLabel="Open Sites"
+            alert={stats.SitesDown > 0 ? { tone: 'warn', label: `${stats.SitesDown} offline` } : undefined}>
+            {metric(`${stats.SitesUp} / ${stats.SitesCount}`, 'Sites online')}
+            {stats.SitesCount > 0 && (
+              <Progress value={100 * stats.SitesUp / stats.SitesCount} size="xs" mt={8} color="teal" aria-label="Sites online" />
+            )}
+          </DashCard>
+        </div>
+        <div className="animate-card" style={{ animationDelay: '110ms' }}>
+          <DashCard label="Task Queue" icon={IconActivity} color="#fab005" isLight={isLight} pulse={stats.ActiveTasks}>
+            {metric(stats.ActiveTasks, `Peak ${stats.QueueSizeMax ?? 0} · Race ${stats.QueueRaceCount ?? 0} · Dir ${stats.QueueDirlistCount ?? 0} · Auto ${stats.QueueAutoCount ?? 0}`)}
+            <MetricHistory label="Task queue" compact maxGapMs={pollMs * 3}
+              samples={statusHistory.filter(sample => Number.isFinite(sample.queueSize))
+                .map(({ at, queueSize }) => ({ at, value: queueSize }))}
+              format={(value) => `${value} tasks`} />
+          </DashCard>
+        </div>
+        <div className="animate-card" style={{ animationDelay: '165ms' }}>
+          <DashCard label="Uptime" icon={IconClock} color="#64748b" isLight={isLight}>
+            {metric(uptimeStr)}
+          </DashCard>
+        </div>
+        <div className="animate-card" style={{ animationDelay: '220ms' }}>
+          <DashCard label="Issues (24h)" icon={IconAlertTriangle} color="#ec4899" isLight={isLight} pulse={issuesSummary?.Total}
+            onClick={() => navigate('/issues')} actionLabel="Open Issues">
+            {metric(issuesSummary?.Total ?? '—', issuesSummary
+              ? `Skip ${issuesSummary.Skip ?? 0} · Missing section ${issuesSummary.MissingSection ?? 0}` : undefined)}
+          </DashCard>
+        </div>
+        <div className="animate-card" style={{ animationDelay: '275ms' }}>
+          <DashCard label="Dirlist Rate" icon={IconFolderBolt} color="#8b5cf6" isLight={isLight}>
+            {metric(stats.DirlistPerSecond?.toFixed(1) ?? '—', stats.NewdirDirlistReaddLoadEnabled
+              ? `Listings per second · Readd ${stats.NewdirDirlistReaddEffective ?? 0} ms`
+              : 'Listings per second')}
+            <MetricHistory label="Directory listings" compact maxGapMs={pollMs * 3}
+              samples={statusHistory.filter(sample => Number.isFinite(sample.dirlistRate))
+                .map(({ at, dirlistRate }) => ({ at, value: dirlistRate }))}
+              format={(value) => `${value.toFixed(1)} dir/s`} />
+          </DashCard>
+        </div>
+        <div className="animate-card" style={{ animationDelay: '330ms' }}>
+          <DashCard label="Recent Activity" icon={IconRoute} color="#12b886" isLight={isLight}
+            sourceBadge="slFtp DB" onClick={() => navigate('/races')} actionLabel="Open Races">
+            <RouteActivity live={live} />
+          </DashCard>
+        </div>
+        <div className="animate-card" style={{ animationDelay: '385ms' }}>
+          <DashCard label="Load Average" icon={IconGauge} color="#fd7e14" isLight={isLight}>
+            {stats.LoadAvgAvailable ? (
+              <>
+                {metric(formatLoadAvg(stats.LoadAvgCurrent1 ?? 0, stats.LoadAvgCurrent5 ?? 0, stats.LoadAvgCurrent15 ?? 0),
+                  `1 / 5 / 15 min · Peak ${formatLoadAvg(stats.LoadAvgPeak1 ?? 0, stats.LoadAvgPeak5 ?? 0, stats.LoadAvgPeak15 ?? 0)}`)}
+                <MetricHistory label="One-minute load average" compact maxGapMs={pollMs * 3}
+                  samples={statusHistory.flatMap(({ at, load }) => load !== undefined ? [{ at, value: load }] : [])}
+                  format={(value) => value.toFixed(2)} />
+              </>
+            ) : metric('—', 'Load average unavailable')}
+          </DashCard>
+        </div>
+      </div>
 
       {/* Recent Releases Table */}
       <Card
@@ -465,20 +527,29 @@ export function Dashboard() {
                           cursor: 'pointer',
                           background: idx % 2 === 1 ? 'var(--table-row-odd)' : 'transparent',
                         }}
-                        onClick={() => {
-                          setSelectedPazoId(release.PazoId);
-                          setModalOpened(true);
-                        }}
+                        onClick={() => openRelease(release.PazoId)}
                       >
                           <Table.Td>
                             <Tooltip label={release.ReleaseName} position="top-start" withArrow>
-                              <Text 
-                                size="sm" 
-                                fw={500} 
+                              <Text
+                                component="button"
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  openRelease(release.PazoId);
+                                }}
+                                size="sm"
+                                fw={500}
                                 style={{ 
                                   fontFamily: 'monospace',
                                   color: 'var(--text-primary)',
-                                }} 
+                                  background: 'none',
+                                  border: 0,
+                                  padding: 0,
+                                  textAlign: 'left',
+                                  cursor: 'pointer',
+                                  maxWidth: '100%',
+                                }}
                                 truncate
                               >
                                 {release.ReleaseName}

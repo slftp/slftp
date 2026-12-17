@@ -1,0 +1,157 @@
+/* Colours the cbftp pages pass around in code: live states, directions,
+   speed tiers, monitor metrics and site identities. Code uses the variables
+   (palette.ts), so each theme sets them in one place. Monochrome Dark
+   (body[data-mono]) has no hue: brightness means attention. Healthy, fast
+   and fine are calm grey; partial, stale and medium light grey; offline,
+   slow and failed white. Data series use white and greys. */
+:root {
+  /* live states */
+  --cb-ok: #10b981;
+  --cb-partial: #fbbf24;
+  --cb-warn: #f59e0b;
+  --cb-attention: #f97316;
+  --cb-bad: #ef4444;
+  --cb-idle: #94a3b8;
+  /* the same states as text on a value (never dimmer than plain text) */
+  --cb-ok-text: #10b981;
+  --cb-partial-text: #fbbf24;
+  --cb-warn-text: #f59e0b;
+  --cb-bad-text: #ef4444;
+
+  /* transfer directions and volume */
+  --cb-up: #9775fa;
+  --cb-down: #4dabf7;
+  --cb-volume: #8b5cf6;
+
+  /* speed against the median, ratio in/out */
+  --cb-fast: #34d399;
+  --cb-medium: #fbbf24;
+  --cb-slow: #f87171;
+  --cb-ratio-good: #51cf66;
+  --cb-ratio-even: #adb5bd;
+  --cb-ratio-mid: #ff922b;
+  --cb-ratio-bad: #ff6b6b;
+
+  /* monitor metrics */
+  --cb-cpu: #3b82f6;
+  --cb-worker: #ec4899;
+  --cb-refresh: #8b5cf6;
+  --cb-queue: #10b981;
+  --cb-perf: #f59e0b;
+  --cb-fxp: #06b6d4;
+
+  /* site identities */
+  --cb-site-1: #60a5fa;
+  --cb-site-2: #fb923c;
+  --cb-site-3: #34d399;
+  --cb-site-4: #f472b6;
+  --cb-site-5: #fbbf24;
+  --cb-site-6: #a78bfa;
+  --cb-site-7: #f87171;
+  --cb-site-8: #22d3ee;
+  --cb-site-9: #e879f9;
+  --cb-site-10: #a3e635;
+  --cb-site-11: #c084fc;
+  --cb-site-12: #38bdf8;
+  --cb-site-13: #facc15;
+  --cb-site-14: #2dd4bf;
+}
+
+body[data-mono] {
+  --cb-ok: #8c929d;
+  --cb-partial: #c9ced6;
+  --cb-warn: #c9ced6;
+  --cb-attention: #ffffff;
+  --cb-bad: #ffffff;
+  --cb-idle: #4a4f58;
+  --cb-ok-text: var(--text-primary);
+  --cb-partial-text: #ffffff;
+  --cb-warn-text: #ffffff;
+  --cb-bad-text: #ffffff;
+
+  --cb-up: #eceef2;
+  --cb-down: #8c929d;
+  --cb-volume: #aeb4bf;
+
+  --cb-fast: #8c929d;
+  --cb-medium: #c9ced6;
+  --cb-slow: #ffffff;
+  --cb-ratio-good: #8c929d;
+  --cb-ratio-even: #adb5bd;
+  --cb-ratio-mid: #c9ced6;
+  --cb-ratio-bad: #ffffff;
+
+  --cb-cpu: #eceef2;
+  --cb-worker: #8c929d;
+  --cb-refresh: #eceef2;
+  --cb-queue: #eceef2;
+  --cb-perf: #eceef2;
+  --cb-fxp: #eceef2;
+
+  /* alternating light and dark greys, so neighbours stay apart */
+  --cb-site-1: #eceef2;
+  --cb-site-2: #9aa0ab;
+  --cb-site-3: #c9ced6;
+  --cb-site-4: #7c828d;
+  --cb-site-5: #dfe2e7;
+  --cb-site-6: #aeb4bf;
+  --cb-site-7: #6b717c;
+  --cb-site-8: #d6dae0;
+  --cb-site-9: #8c929d;
+  --cb-site-10: #c2c7cf;
+  --cb-site-11: #b4bac4;
+  --cb-site-12: #e2e5ea;
+  --cb-site-13: #a3a8b1;
+  --cb-site-14: #858b96;
+}
+
+/* Light: the same ranks towards black. */
+body[data-mono][data-theme="light"] {
+  --cb-ok: #8a8f98;
+  --cb-partial: #4b5058;
+  --cb-warn: #4b5058;
+  --cb-attention: #000000;
+  --cb-bad: #000000;
+  --cb-idle: #c9ced6;
+  --cb-ok-text: var(--text-primary);
+  --cb-partial-text: #000000;
+  --cb-warn-text: #000000;
+  --cb-bad-text: #000000;
+
+  /* Tones that also colour text (values, ratios, legends) stay at 4.5:1 or
+     more on white: the calm grey is #6b7078, the --success of Light. #8a8f98
+     (3.3:1) and Mantine's gray-5 for even ratios (2.1:1) read as faded. */
+  --cb-up: #17181b;
+  --cb-down: #6b7078;
+  --cb-volume: #5b616c;
+
+  --cb-fast: #6b7078;
+  --cb-medium: #4b5058;
+  --cb-slow: #000000;
+  --cb-ratio-good: #6b7078;
+  --cb-ratio-even: #5b616c;
+  --cb-ratio-mid: #4b5058;
+  --cb-ratio-bad: #000000;
+
+  --cb-cpu: #17181b;
+  --cb-worker: #6b7078;
+  --cb-refresh: #17181b;
+  --cb-queue: #17181b;
+  --cb-perf: #17181b;
+  --cb-fxp: #17181b;
+
+  --cb-site-1: #17181b;
+  --cb-site-2: #8a8f98;
+  --cb-site-3: #3a3d44;
+  --cb-site-4: #a3a8b1;
+  --cb-site-5: #2b2e34;
+  --cb-site-6: #6b7078;
+  --cb-site-7: #b4b8bf;
+  --cb-site-8: #45494f;
+  --cb-site-9: #7c828d;
+  --cb-site-10: #33363b;
+  --cb-site-11: #5b616c;
+  --cb-site-12: #9aa0a8;
+  --cb-site-13: #23262b;
+  --cb-site-14: #80868f;
+}

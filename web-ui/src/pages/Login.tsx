@@ -1,41 +1,41 @@
-import React, { useState } from 'react';
+import React, { useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  TextInput, 
-  Button, 
-  Card, 
-  Stack, 
-  Title, 
-  Text, 
+import {
+  TextInput,
+  Button,
+  Card,
+  Stack,
+  Title,
+  Text,
   Alert,
   Box,
-  ThemeIcon,
   Group,
+  Image,
+  ThemeIcon,
 } from '@mantine/core';
-import { 
-  IconLock, 
-  IconLogin, 
-  IconRocket, 
+import {
+  IconLock,
+  IconLogin,
+  IconKey,
   IconAlertCircle,
   IconShieldLock,
 } from '@tabler/icons-react';
 import { setApiToken } from '../api/client';
-import { useTheme } from '../context/ThemeContext';
+import { useIsFlat } from '../context/ThemeContext';
 
 const Login: React.FC = () => {
   const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
-  const { currentTheme } = useTheme();
-  const isMinimal = currentTheme === 'minimal';
+  const flat = useIsFlat();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
 
     if (!apiKey.trim()) {
-      setError('Please enter an API key');
+      setError('Enter an API key');
       setIsLoading(false);
       return;
     }
@@ -45,41 +45,96 @@ const Login: React.FC = () => {
     navigate('/');
   };
 
-  // Theme-aware styles
-  const bgGradient = isMinimal 
-    ? 'linear-gradient(180deg, #111827 0%, #1f2937 100%)'
-    : 'linear-gradient(135deg, #0f1729 0%, #1e293b 50%, #1e3a8a 100%)';
-  
-  const orbGradient1 = isMinimal 
-    ? 'radial-gradient(circle, rgba(75, 85, 99, 0.15) 0%, transparent 60%)'
-    : 'radial-gradient(circle, rgba(67, 24, 255, 0.2) 0%, transparent 60%)';
-    
-  const orbGradient2 = isMinimal 
-    ? 'radial-gradient(circle, rgba(107, 114, 128, 0.1) 0%, transparent 60%)'
-    : 'radial-gradient(circle, rgba(0, 212, 255, 0.15) 0%, transparent 60%)';
+  // Flat themes: the plain sign-in with the slftp emblem as a medallion under
+  // a soft light from above (--stage-light, index.css).
+  if (flat) {
+    return (
+      <Box
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 24,
+          background: 'radial-gradient(ellipse 60% 55% at 50% 0%, var(--stage-light), transparent 72%), var(--bg-page)',
+        }}
+      >
+        <Stack gap="xl" w="100%" maw={380}>
+          <Stack align="center" gap="md">
+            <Image
+              src="/slftp.png"
+              alt="Soulless FTP"
+              w={112}
+              h={112}
+              radius={999}
+              fit="cover"
+              style={{ boxShadow: '0 0 0 1px var(--border-strong), 0 0 0 6px var(--bg-page), 0 0 0 7px var(--border), var(--shadow-lg)' }}
+            />
+            <Title order={3} ta="center" style={{ color: 'var(--text-primary)' }}>
+              Soulless FTP
+            </Title>
+          </Stack>
 
-  const cardBg = isMinimal
-    ? 'linear-gradient(180deg, rgba(31, 41, 55, 0.98) 0%, rgba(17, 24, 39, 0.95) 100%)'
-    : 'linear-gradient(127.09deg, rgba(30, 41, 59, 0.95) 19.41%, rgba(40, 49, 71, 0.9) 76.65%)';
-    
-  const cardShadow = isMinimal
-    ? '0 24px 64px rgba(0, 0, 0, 0.4)'
-    : '0 24px 64px rgba(0, 0, 0, 0.5), 0 0 80px rgba(67, 24, 255, 0.15)';
+          <Card padding="xl" radius="lg">
+            <form onSubmit={handleSubmit}>
+              <Stack gap="lg">
+                <Text size="sm" c="dimmed" ta="center">
+                  Sign in with your API key.
+                </Text>
 
-  const primaryGradient = isMinimal
-    ? 'linear-gradient(135deg, #4b5563 0%, #6b7280 100%)'
-    : 'linear-gradient(135deg, #4318ff 0%, #868cff 100%)';
-    
-  const primaryGlow = isMinimal
-    ? '0 8px 32px rgba(0, 0, 0, 0.3)'
-    : '0 8px 32px rgba(67, 24, 255, 0.5)';
-    
-  const primaryGlowHover = isMinimal
-    ? '0 12px 32px rgba(0, 0, 0, 0.4)'
-    : '0 12px 32px rgba(67, 24, 255, 0.6)';
+                {error && (
+                  <Alert icon={<IconAlertCircle size={16} />} color="red" variant="light" radius="md">
+                    {error}
+                  </Alert>
+                )}
 
-  const accentColor = isMinimal ? '#6b7280' : '#868cff';
-  const accentColor2 = isMinimal ? '#9ca3af' : '#00d4ff';
+                <TextInput
+                  label="API key"
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => {
+                    setApiKey(e.target.value);
+                    setError('');
+                  }}
+                  leftSection={<IconKey size={16} stroke={1.5} />}
+                  size="md"
+                  radius="md"
+                  autoComplete="current-password"
+                />
+
+                <Button
+                  type="submit"
+                  size="md"
+                  radius="md"
+                  loading={isLoading}
+                  leftSection={<IconLogin size={18} stroke={1.5} />}
+                  fullWidth
+                >
+                  Sign in
+                </Button>
+
+                <Text size="xs" c="dimmed" ta="center">
+                  The key is in <Text span ff="monospace" size="xs" c="var(--text-secondary)">slftp.ini</Text> under the <Text span ff="monospace" size="xs" c="var(--text-secondary)">[api]</Text> section.
+                </Text>
+              </Stack>
+            </form>
+          </Card>
+        </Stack>
+      </Box>
+    );
+  }
+
+  // Vision: glass card on the animated background.
+  const bgGradient = 'linear-gradient(135deg, #0f1729 0%, #1e293b 50%, #1e3a8a 100%)';
+  const orbGradient1 = 'radial-gradient(circle, rgba(67, 24, 255, 0.2) 0%, transparent 60%)';
+  const orbGradient2 = 'radial-gradient(circle, rgba(0, 212, 255, 0.15) 0%, transparent 60%)';
+  const cardBg = 'linear-gradient(127.09deg, rgba(30, 41, 59, 0.95) 19.41%, rgba(40, 49, 71, 0.9) 76.65%)';
+  const cardShadow = '0 24px 64px rgba(0, 0, 0, 0.5), 0 0 80px rgba(67, 24, 255, 0.15)';
+  const primaryGradient = 'linear-gradient(135deg, #4318ff 0%, #868cff 100%)';
+  const primaryGlow = '0 8px 32px rgba(67, 24, 255, 0.5)';
+  const primaryGlowHover = '0 12px 32px rgba(67, 24, 255, 0.6)';
+  const accentColor = '#868cff';
+  const accentColor2 = '#00d4ff';
 
   return (
     <Box
@@ -104,8 +159,8 @@ const Login: React.FC = () => {
           background: orbGradient1,
           borderRadius: '50%',
           filter: 'blur(80px)',
-          animation: 'float 12s ease-in-out infinite',
         }}
+        className="vision-login-orb"
       />
       <Box
         style={{
@@ -117,8 +172,8 @@ const Login: React.FC = () => {
           background: orbGradient2,
           borderRadius: '50%',
           filter: 'blur(80px)',
-          animation: 'float 12s ease-in-out infinite reverse',
         }}
+        className="vision-login-orb is-reverse"
       />
       <Box
         style={{
@@ -132,7 +187,7 @@ const Login: React.FC = () => {
           filter: 'blur(60px)',
         }}
       />
-      
+
       {/* Grid Pattern Overlay */}
       <Box
         style={{
@@ -150,6 +205,7 @@ const Login: React.FC = () => {
       <Card
         padding="xl"
         radius="xl"
+        className="vision-login-card"
         style={{
           width: '100%',
           maxWidth: '420px',
@@ -165,19 +221,18 @@ const Login: React.FC = () => {
           <Stack gap="lg">
             {/* Logo & Title */}
             <Stack align="center" gap="md">
-              <ThemeIcon
-                size={64}
+              <Image
+                src="/slftp.png"
+                alt="Soulless FTP"
+                w={88}
+                h={88}
                 radius="xl"
-                style={{
-                  background: primaryGradient,
-                  boxShadow: primaryGlow,
-                }}
-              >
-                <IconRocket size="2rem" stroke={2} color="white" />
-              </ThemeIcon>
-              
+                className="vision-login-emblem"
+                style={{ boxShadow: primaryGlow }}
+              />
+
               <Box ta="center">
-                <Title 
+                <Title
                   order={3}
                   style={{
                     background: 'linear-gradient(135deg, #fff 0%, #a0aec0 100%)',
@@ -235,10 +290,6 @@ const Login: React.FC = () => {
                   background: 'rgba(6, 11, 40, 0.6)',
                   border: '1px solid rgba(255, 255, 255, 0.1)',
                   color: '#fff',
-                  '&:focus': {
-                    borderColor: accentColor,
-                    boxShadow: `0 0 0 3px ${isMinimal ? 'rgba(75, 85, 99, 0.2)' : 'rgba(67, 24, 255, 0.15)'}`,
-                  },
                 },
               }}
             />
@@ -251,18 +302,13 @@ const Login: React.FC = () => {
               loading={isLoading}
               leftSection={<IconLogin size="1.2rem" />}
               fullWidth
+              className="hv-lift"
+              style={{ '--hv-shadow': primaryGlowHover, '--hv-lift': 'translateY(-2px)' } as CSSProperties}
               styles={{
                 root: {
                   background: primaryGradient,
                   boxShadow: primaryGlow,
                   transition: 'all 0.3s ease',
-                  '&:hover': {
-                    transform: 'translateY(-2px)',
-                    boxShadow: primaryGlowHover,
-                  },
-                  '&:active': {
-                    transform: 'translateY(0)',
-                  },
                 },
               }}
             >
@@ -274,8 +320,8 @@ const Login: React.FC = () => {
               radius="md"
               styles={{
                 root: {
-                  background: isMinimal ? 'rgba(75, 85, 99, 0.1)' : 'rgba(0, 212, 255, 0.05)',
-                  border: isMinimal ? '1px solid rgba(75, 85, 99, 0.2)' : '1px solid rgba(0, 212, 255, 0.2)',
+                  background: 'rgba(0, 212, 255, 0.05)',
+                  border: '1px solid rgba(0, 212, 255, 0.2)',
                 },
               }}
             >
@@ -284,7 +330,7 @@ const Login: React.FC = () => {
                   size="sm"
                   radius="sm"
                   style={{
-                    background: isMinimal ? 'rgba(75, 85, 99, 0.2)' : 'rgba(0, 212, 255, 0.2)',
+                    background: 'rgba(0, 212, 255, 0.2)',
                   }}
                 >
                   <IconLock size="0.8rem" color={accentColor2} />
@@ -297,21 +343,6 @@ const Login: React.FC = () => {
           </Stack>
         </form>
       </Card>
-
-      {/* CSS Animations */}
-      <style>{`
-        @keyframes float {
-          0%, 100% {
-            transform: translate(0, 0) scale(1);
-          }
-          33% {
-            transform: translate(30px, -30px) scale(1.1);
-          }
-          66% {
-            transform: translate(-20px, 20px) scale(0.9);
-          }
-        }
-      `}</style>
     </Box>
   );
 };

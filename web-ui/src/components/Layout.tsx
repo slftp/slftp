@@ -1,30 +1,33 @@
 import { AppShell, Burger, Group, NavLink, Title, Avatar, Box, ScrollArea, Divider } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
-import { 
-  IconDashboard, 
-  IconServer, 
-  IconRoute, 
+import {
+  IconDashboard,
+  IconServer,
+  IconChartBar,
+  IconRoute,
+  IconActivity,
   IconFolders,
   IconMessage2,
   IconLogout,
   IconFilter,
-  IconChartBar,
   IconFileText,
   IconAlertTriangle,
   IconFlask,
   IconFolder,
   IconDatabase,
   IconTransfer,
-  IconActivity,
   IconBrandGitlab,
 } from '@tabler/icons-react';
-import { useNavigate, useLocation, Outlet } from 'react-router-dom';
+import { useNavigate, useLocation, Outlet, Link } from 'react-router-dom';
 import { clearApiToken } from '../api/client';
 import { isCbftpEnabled } from '../api/cbftpClient';
 import { AutoSwitch } from './AutoSwitch';
+import { WorkspaceTabBar } from './WorkspaceTabBar';
+import { workspaceTabs } from './workspaceTabs';
 import { ThemeSwitcher } from './ThemeSwitcher';
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, useEffect, type CSSProperties, type ReactNode } from 'react';
+import { useIsFlat } from '../context/ThemeContext';
 
 interface NavItem {
   icon: typeof IconDashboard;
@@ -34,11 +37,14 @@ interface NavItem {
 }
 
 export function Layout() {
-  const [opened, { toggle }] = useDisclosure();
+  const [opened, { toggle, close }] = useDisclosure();
+  // Flat themes: the plain shell (neutral surfaces from index.css, accent on
+  // the active item). Vision: glass header and sidebar, a colour per page.
+  const flat = useIsFlat();
   const navigate = useNavigate();
   const location = useLocation();
+  const workspaceTab = workspaceTabs.find(({ to }) => location.pathname === to || location.pathname.startsWith(to + "/"));
   const [scrolled, setScrolled] = useState(false);
-
   const { data: cbftpEnabled } = useQuery({
     queryKey: ['cbftp-enabled'],
     queryFn: isCbftpEnabled,
@@ -114,17 +120,18 @@ export function Layout() {
 
   return (
     <AppShell
-      header={{ height: 56 }}
+      // One geometry for every theme, so switching themes never moves the page.
+      header={{ height: 52 }}
       navbar={{
-        width: 200,
+        width: 240,
         breakpoint: 'sm',
         collapsed: { mobile: !opened },
       }}
-      padding="md"
+      padding={24}
     >
       {/* Header */}
       <AppShell.Header
-        style={{
+        style={flat ? undefined : {
           background: scrolled ? 'var(--gradient-header)' : 'var(--gradient-main)',
           backdropFilter: 'blur(10px)',
           borderBottom: '1px solid var(--border)',
@@ -132,41 +139,56 @@ export function Layout() {
           transition: 'background-color 0.2s ease, box-shadow 0.2s ease',
         }}
       >
-        <Group h="100%" px="md" justify="space-between">
-          <Group gap="sm">
-            <Burger 
-              opened={opened} 
-              onClick={toggle} 
-              hiddenFrom="sm" 
+        {/* One row at every width: the brand name gives way (index.css,
+            .app-brand-name), the controls on the right never wrap below the header. */}
+        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap" miw={0}>
+            <Burger
+              opened={opened}
+              onClick={toggle}
+              aria-label={opened ? 'Close navigation' : 'Open navigation'}
+              hiddenFrom="sm"
               size="sm"
-              color="var(--burger-color)"
+              color="var(--app-burger-color)"
             />
-            <Group gap="xs">
-              <Avatar 
-                src="/slftp.png" 
-                alt="Soulless FTP" 
-                size={28} 
-                radius="xl"
-                style={{
-                  boxShadow: 'var(--shadow-glow)',
-                }}
-              />
-              <Title 
-                order={5}
-                style={{
-                  background: 'linear-gradient(135deg, var(--text-gradient-start) 0%, var(--text-gradient-end) 100%)',
-                  WebkitBackgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
-                  margin: 0,
-                  lineHeight: 1.2,
-                }}
-              >
-                Soulless FTP
-              </Title>
+            <Group gap="xs" wrap="nowrap" miw={0}>
+              {flat ? (
+                <>
+                  <Avatar src="/slftp.png" alt="Soulless FTP" size={24} radius="xl" />
+                  <Title order={5} className="app-brand-name" style={{ color: 'var(--text-primary)', margin: 0, lineHeight: 1.2, fontWeight: 600 }}>
+                    Soulless FTP
+                  </Title>
+                </>
+              ) : (
+                <>
+                  <Avatar
+                    src="/slftp.png"
+                    alt="Soulless FTP"
+                    size={28}
+                    radius="xl"
+                    style={{
+                      boxShadow: 'var(--shadow-glow)',
+                    }}
+                  />
+                  <Title
+                    order={5}
+                    className="app-brand-name"
+                    style={{
+                      background: 'linear-gradient(135deg, var(--text-gradient-start) 0%, var(--text-gradient-end) 100%)',
+                      WebkitBackgroundClip: 'text',
+                      WebkitTextFillColor: 'transparent',
+                      margin: 0,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    Soulless FTP
+                  </Title>
+                </>
+              )}
             </Group>
           </Group>
 
-          <Group gap="sm">
+          <Group gap="sm" wrap="nowrap" style={{ flexShrink: 0 }}>
             <ThemeSwitcher />
             <AutoSwitch />
           </Group>
@@ -175,55 +197,72 @@ export function Layout() {
 
       {/* Sidebar */}
       <AppShell.Navbar
-        style={{
+        style={flat ? undefined : {
           background: 'var(--gradient-main)',
           backdropFilter: 'blur(10px)',
           borderRight: '1px solid var(--border)',
         }}
       >
         <ScrollArea h="100%" type="never" scrollbarSize={0}>
-          <Box p="xs">
+          <Box p="sm">
             <Stack gap={2}>
               {navItems.map((item, index) => {
                 const active = isActive(item.to);
                 return (
                   <NavLink
                     key={item.label}
+                    // A real link: reachable by keyboard, opens in a new tab on
+                    // middle or Ctrl click.
+                    component={Link}
+                    to={item.to}
+                    aria-current={active ? "page" : undefined}
                     active={active}
                     label={item.label}
-                    leftSection={
-                      <item.icon 
-                        size="1rem" 
+                    // The inline background below hides Mantine's own hover, so
+                    // inactive items take it from .hv-bg (index.css, vision.css).
+                    className={active ? undefined : 'hv-bg'}
+                    leftSection={flat ? (
+                      <item.icon
+                        size={16}
+                        stroke={1.5}
+                        style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}
+                      />
+                    ) : (
+                      <item.icon
+                        size="1rem"
                         stroke={active ? 2.5 : 1.5}
                         color={active ? item.color : 'var(--nav-label-inactive)'}
                       />
-                    }
-                    onClick={() => {
-                      navigate(item.to);
-                      if (window.innerWidth < 768) toggle();
-                    }}
-                    styles={{
+                    )}
+                    onClick={close}
+                    styles={flat ? {
+                      root: {
+                        borderRadius: '8px',
+                        padding: '7px 10px',
+                        background: active ? 'var(--bg-active)' : 'transparent',
+                        boxShadow: active ? 'inset 0 0 0 1px var(--border-strong)' : 'none',
+                      },
+                      label: {
+                        color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                        fontWeight: active ? 500 : 400,
+                        fontSize: '0.875rem',
+                      },
+                    } : {
                       root: {
                         order: index,
                         borderRadius: '8px',
-                        padding: '8px 10px',
-                        margin: '1px 0',
-                        background: active 
+                        padding: '7px 10px',
+                        background: active
                           ? `linear-gradient(135deg, ${item.color}20 0%, ${item.color}10 100%)`
                           : 'transparent',
                         border: active ? `1px solid ${item.color}40` : '1px solid transparent',
                         boxShadow: active ? `0 0 8px ${item.color}12` : 'none',
                         transition: 'background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease',
-                        '&:hover': {
-                          background: active 
-                            ? `linear-gradient(135deg, ${item.color}25 0%, ${item.color}15 100%)`
-                            : 'var(--nav-hover-bg)',
-                        },
                       },
                       label: {
                         color: active ? 'var(--nav-label-active)' : 'var(--nav-label-inactive)',
                         fontWeight: active ? 600 : 500,
-                        fontSize: '0.8rem',
+                        fontSize: '0.875rem',
                       },
                     }}
                   />
@@ -233,27 +272,42 @@ export function Layout() {
 
             {/* Logout Button */}
             <Box mt="sm">
-              <Divider my="sm" style={{ borderColor: 'rgba(255, 255, 255, 0.04)' }} />
+              <Divider my="sm" style={{ borderColor: flat ? 'var(--border)' : 'rgba(255, 255, 255, 0.04)' }} />
               <NavLink
+                component="button"
+                type="button"
                 label="Logout"
-                leftSection={<IconLogout size="1rem" stroke={1.5} color="#ff4d4d" />}
+                // Vision: as calm as the other entries; it turns red only under
+                // the pointer or keyboard focus (.nav-logout in vision.css), where
+                // it says what the click does. A red entry at rest read as an alarm.
+                leftSection={flat
+                  ? <IconLogout size={16} stroke={1.5} style={{ color: 'var(--text-muted)' }} />
+                  : <IconLogout size="1rem" stroke={1.5} style={{ color: 'var(--logout-tone, var(--nav-label-inactive))', transition: 'color 0.2s ease' }} />}
                 onClick={handleLogout}
-                styles={{
+                className={flat ? 'hv-bg' : 'hv-bg nav-logout'}
+                style={flat ? undefined : { '--hv-bg': 'rgba(255, 77, 77, 0.1)' } as CSSProperties}
+                styles={flat ? {
                   root: {
                     borderRadius: '8px',
-                    padding: '8px 10px',
-                    background: 'rgba(255, 77, 77, 0.08)',
-                    border: '1px solid rgba(255, 77, 77, 0.15)',
-                    transition: 'background-color 0.2s ease, border-color 0.2s ease',
-                    '&:hover': {
-                      background: 'rgba(255, 77, 77, 0.15)',
-                      borderColor: 'rgba(255, 77, 77, 0.25)',
-                    },
+                    padding: '7px 10px',
                   },
                   label: {
-                    color: '#ff6b6b',
-                    fontWeight: 600,
-                    fontSize: '0.8rem',
+                    color: 'var(--text-secondary)',
+                    fontSize: '0.875rem',
+                  },
+                } : {
+                  root: {
+                    borderRadius: '8px',
+                    padding: '7px 10px',
+                    background: 'transparent',
+                    border: '1px solid var(--logout-edge, transparent)',
+                    transition: 'background-color 0.2s ease, border-color 0.2s ease',
+                  },
+                  label: {
+                    color: 'var(--logout-tone, var(--nav-label-inactive))',
+                    fontWeight: 500,
+                    fontSize: '0.875rem',
+                    transition: 'color 0.2s ease',
                   },
                 }}
               />
@@ -263,13 +317,18 @@ export function Layout() {
       </AppShell.Navbar>
 
       {/* Main Content */}
-      <AppShell.Main
-        style={{
-          background: 'transparent',
-          paddingTop: '76px',
-        }}
-      >
-        <Outlet />
+      <AppShell.Main>
+        {workspaceTab ? (
+          <Box style={{ minWidth: 0 }}>
+            <WorkspaceTabBar tabs={workspaceTabs} activeTab={workspaceTab.id} onChange={(id) => {
+              const next = workspaceTabs.find((tab) => tab.id === id);
+              if (next && id !== workspaceTab.id) navigate(next.to);
+            }} />
+            <div role="tabpanel" id={`workspace-tabs-panel-${workspaceTab.id}`} aria-labelledby={`workspace-tabs-tab-${workspaceTab.id}`}>
+              <Outlet />
+            </div>
+          </Box>
+        ) : <Outlet />}
       </AppShell.Main>
     </AppShell>
   );

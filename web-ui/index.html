@@ -7,6 +7,29 @@
     <title>Soulless FTP</title>
   </head>
   <body>
+    <script>
+      // Applies the saved theme and size before the first paint, so a Light, Graphite
+      // or Vision visit does not flash Dark while the app loads. Mirrors
+      // ThemeContext and themes/index.ts: keep the theme keys in sync.
+      (function () {
+        try {
+          var theme = localStorage.getItem('slftp-webui-theme');
+          if (['dark', 'light', 'minimal', 'vision'].indexOf(theme) < 0) theme = 'dark';
+          var body = document.body;
+          body.setAttribute('data-theme', theme);
+          body.setAttribute('data-fx', theme === 'vision' ? 'rich' : 'flat');
+          if (theme === 'dark' || theme === 'light') body.setAttribute('data-mono', '');
+          var density = localStorage.getItem('slftp-webui-density');
+          if (!density) {
+            var size = localStorage.getItem('slftp-webui-size');
+            density = size === 'small' ? 'sm' : size === 'large' ? 'lg' : 'md';
+          }
+          if (density === 'sm' || density === 'md' || density === 'lg') document.documentElement.setAttribute('data-density', density);
+        } catch (e) {
+          // storage unavailable: the CSS defaults (Dark, Medium) apply
+        }
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

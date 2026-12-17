@@ -1,0 +1,173 @@
+/* Tiles side by side share one height across all rows; the single column on
+   phones gives each tile its own height instead of the tallest tile's. */
+.dashboard-kpi-grid {
+  grid-auto-rows: 1fr;
+}
+@media (max-width: 47.99em) {
+  .dashboard-kpi-grid {
+    grid-auto-rows: auto;
+  }
+}
+
+/* --- compositor-friendly staggered card entrance (Vision only). The card's
+   own style is its landed state; `backwards` holds each card at the start
+   during its stagger delay and leaves no transform behind. --- */
+.animate-card {
+  animation: cardEnter 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes cardEnter {
+  from { opacity: 0; transform: translateY(40px) scale(0.92); }
+}
+/* flat themes: cards appear at once. The animation keeps its name and only
+   takes no time (the delay is inline, hence !important): with `none` here a
+   change to Vision would let all cards fly in again under the theme circle. */
+body[data-fx="flat"] .animate-card {
+  animation-duration: 0s;
+  animation-delay: 0s !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-card {
+    opacity: 1; transform: none; filter: none; animation: none;
+  }
+}
+
+/* --- one-off landing trace: once the last card has landed (700 ms
+   stagger + 550 ms entrance), a comet of light runs along every card's
+   outline at the same moment and speed — one "power-on" beat instead
+   of a staggered wave (Vision only). It glides rather than flashes: a
+   slow, even run that fades in and out softly. Each dash keeps its front
+   at the same point: offset runs from --trace-len to --trace-len -
+   --trace-total (pixels, one loop). --- */
+.dashcard-trace-seg {
+  opacity: 0;
+  animation: dashcardTrace 2s cubic-bezier(0.37, 0, 0.3, 1) 1300ms both;
+}
+@keyframes dashcardTrace {
+  0%   { stroke-dashoffset: var(--trace-len); opacity: 0; }
+  15%  { opacity: 1; }
+  70%  { opacity: 1; }
+  100% { stroke-dashoffset: calc(var(--trace-len) - var(--trace-total)); opacity: 0; }
+}
+body[data-fx="flat"] .dashcard-trace-glow { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .dashcard-trace-glow { display: none; }
+}
+
+/* --- form-following card pulse (triggered via classList in DashCard; the
+   duration matches PULSE_MS there). A slow, soft swell rather than a flash:
+   it marks a change in a live value. --- */
+@keyframes dashcardPulseGlass {
+  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pulse-clr, #7048e8) 0%, transparent); }
+  45%  { box-shadow: 0 0 14px 2px color-mix(in srgb, var(--pulse-clr, #7048e8) 22%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pulse-clr, #7048e8) 0%, transparent); }
+}
+.dashcard-pulse {
+  animation: dashcardPulseGlass 0.9s ease-in-out;
+}
+.dashcard-pulse .dashcard-accent {
+  opacity: 1 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashcard-pulse { animation: none; }
+}
+
+/* Alert note next to a tile's label (DashCard alert): short, never wraps,
+   cut with an ellipsis on narrow tiles (the full text is in its title). */
+.dashcard-alert {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: var(--fw-bold);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.route-flow {
+  animation:
+    routeFlow var(--rm-dur, 2s) linear infinite var(--loop-state, running),
+    routeFlowIn 0.6s ease-out var(--rm-in, 0ms) both;
+}
+@keyframes routeFlow {
+  from { stroke-dashoffset: var(--rm-gap); }
+  to   { stroke-dashoffset: 0; }
+}
+@keyframes routeFlowIn {
+  from { opacity: 0; }
+}
+.route-node {
+  fill: var(--text-secondary);
+  opacity: 0.75;
+}
+body[data-fx="rich"] .route-node {
+  stroke: rgba(4, 8, 18, 0.65);
+  stroke-width: 1.5px;
+}
+body[data-fx="flat"] .route-flow { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .route-flow { display: none; }
+}
+
+/* Small source and range badges (DashCard, Recent Activity): Light's calm grey
+   stayed at about 4:1 on the badge at 9-10 px; the secondary text tone reads. */
+body[data-theme='light'] .cb-mini-badge { color: var(--text-secondary); }
+
+.native-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+  position: relative;
+  isolation: isolate;
+}
+
+.native-kpi-figure {
+  color: var(--text-primary);
+  font-family: var(--mantine-font-family-headings);
+  font-size: 1.8rem;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.native-live-dot {
+  width: .42rem;
+  height: .42rem;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.native-live-dot[data-live] {
+  background: var(--cb-ok);
+}
+
+.native-route-activity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(3rem, 1.7fr) minmax(0, 1fr);
+  gap: .35rem;
+  color: var(--cb-ok);
+}
+
+.native-route-activity > div {
+  padding-top: 2.5px;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.native-route-activity > div:first-child {
+  text-align: right;
+}
+
+.native-route-activity > div p {
+  line-height: 19px;
+  font-family: var(--font-mono);
+}
+
+.native-route-activity > svg {
+  width: 100%;
+  height: var(--route-map-height);
+  min-width: 0;
+}

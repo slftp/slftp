@@ -83,6 +83,11 @@
 - Ident server support
 - And a lot more!
 
+# cbftp / UDP
+* The cbftp integration via UDP (race notifications and the `/api/cbftp` proxy) is not supported in this version.
+* This version does the FTP/FXP work itself; UDP is a large project of its own.
+* If you need it, contact DEADC0DE to get the special version.
+
 # Licence
 * You can freely use/mod slFtp, but keep the source open.
 

@@ -1,11 +1,14 @@
-import { Table, Badge, Title, Card, Alert, Loader, Center, Group, ActionIcon, Tooltip, Text, TextInput, Modal, NumberInput, Button, Stack, Switch } from '@mantine/core';
+import { PageHeader } from '../components/PageHeader';
+import { Table, Badge, Card, Alert, Loader, Center, Group, ActionIcon, Tooltip, Text, TextInput, Modal, NumberInput, Button, Stack, Switch, Select } from '@mantine/core';
 import { IconSearch, IconRefresh, IconBolt, IconTrash, IconPlus, IconX, IconCoins } from '@tabler/icons-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import type { Site } from '../api/client';
 import { notifications } from '@mantine/notifications';
+
+const CREDITS_REFRESH_MS = 60 * 60 * 1000;
 
 type SiteCreditsResponse = {
   SiteName?: string;
@@ -18,8 +21,9 @@ type SiteCreditsResponse = {
 
 export function SitesList() {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('name');
   const [siteCredits, setSiteCredits] = useState<Record<string, SiteCreditsResponse & { fetchedAtMs: number }>>({});
   const [creditsLoadingSite, setCreditsLoadingSite] = useState<string | null>(null);
   const creditsInFlightRef = useRef<Set<string>>(new Set());
@@ -55,18 +59,9 @@ export function SitesList() {
       }
 
       const rawSites = responseData.Sites;
-      let parsedSites: Site[] = [];
-      try {
-        if (typeof rawSites === 'string') {
-            parsedSites = JSON.parse(rawSites);
-        } else if (Array.isArray(rawSites)) {
-            parsedSites = rawSites;
-        }
-      } catch (e) {
-        console.error("Failed to parse sites JSON", e);
-      }
-      
-      return parsedSites;
+      const sites: unknown = typeof rawSites === 'string' ? JSON.parse(rawSites) : rawSites;
+      if (!Array.isArray(sites)) throw new Error('Invalid sites response');
+      return sites as Site[];
     },
     refetchInterval: 30000,
     refetchOnWindowFocus: false,
@@ -131,14 +126,13 @@ export function SitesList() {
   const fetchCreditsMutation = useMutation({
     mutationFn: async (siteName: string) => fetchCredits(siteName, true, false),
     onMutate: (siteName) => setCreditsLoadingSite(siteName),
-    onError: (err: any, siteName) => {
+    onError: (err, siteName) => {
       notifications.show({ title: 'Error', message: err.message || `Failed to fetch credits/ratio for ${siteName}`, color: 'red' });
     },
     onSettled: () => setCreditsLoadingSite(null),
   });
 
   // Auto-refresh credits/ratio at most once per hour per site (independent of the 30s sites refresh)
-  const CREDITS_REFRESH_MS = 60 * 60 * 1000;
   const [autoCreditsTick, setAutoCreditsTick] = useState(0);
 
   // Tick every minute to pick up stale sites even without navigation/reload
@@ -208,9 +202,28 @@ export function SitesList() {
     data?.filter(site => site.name.toLowerCase() !== 'slftp') || []
   ), [data]);
 
-  const filteredSites = useMemo(() => (
-    sitesWithoutSlftp.filter(site => site.name.toLowerCase().includes(search.toLowerCase()))
-  ), [sitesWithoutSlftp, search]);
+  const filteredSites = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return sitesWithoutSlftp
+      .filter(site => site.name.toLowerCase().includes(term)
+        && (statusFilter === 'all' || site.status === statusFilter))
+      .sort((a, b) => {
+        const byName = a.name.localeCompare(b.name);
+        switch (sortBy) {
+          case 'active': {
+            const activeA = (a.num_dn ?? 0) + (a.num_up ?? 0);
+            const activeB = (b.num_dn ?? 0) + (b.num_up ?? 0);
+            return activeB - activeA || byName;
+          }
+          case 'free':
+            return b.freeslots - a.freeslots || byName;
+          case 'status':
+            return a.status.localeCompare(b.status) || byName;
+          default:
+            return byName;
+        }
+      });
+  }, [sitesWithoutSlftp, search, statusFilter, sortBy]);
 
   const creditsSitesKey = useMemo(() => sitesWithoutSlftp.map(s => s.name).join('|'), [sitesWithoutSlftp]);
 
@@ -250,17 +263,12 @@ export function SitesList() {
   }, [autoCreditsTick, creditsSitesKey, sitesWithoutSlftp]);
 
   if (isLoading) return <Center h={400}><Loader size="xl" /></Center>;
-  if (error) return <Alert color="red" title="Error">Could not load sites</Alert>;
+  if (error && !data) return <Alert color="red" title="Error">Could not load sites</Alert>;
 
 	  const rows = filteredSites.map((site) => (
 	    <Table.Tr key={site.name}>
 	      <Table.Td fw={500}>
-        <Text 
-            fw={600} 
-            onClick={() => navigate(`/sites/${site.name}`)} 
-            style={{ cursor: 'pointer' }}
-            c="blue"
-        >
+        <Text component={Link} to={`/sites/${encodeURIComponent(site.name)}`} fw={600} c="blue">
             {site.name}
         </Text>
 	      </Table.Td>
@@ -322,41 +330,72 @@ export function SitesList() {
 
   return (
     <Card shadow="sm" padding="lg" radius="md" withBorder>
-      <Group justify="space-between" mb="md">
-        <Title order={3}>Sites Manager</Title>
+      <PageHeader tab="sites" title="Sites" actions={(
+        <Button leftSection={<IconPlus size="1rem" />} onClick={() => setAddSiteModalOpened(true)}>
+          Add Site
+        </Button>
+      )} />
+      <Group mt="md" mb="md">
         <Group>
-           <Button leftSection={<IconPlus size="1rem" />} onClick={() => setAddSiteModalOpened(true)}>
-             Add Site
-           </Button>
            <TextInput
+             aria-label="Search sites"
              placeholder="Search site..."
              leftSection={<IconSearch size="0.9rem"/>}
              value={search}
              onChange={(e) => setSearch(e.currentTarget.value)}
            />
-           <ActionIcon variant="outline" onClick={() => queryClient.invalidateQueries({ queryKey: ['sites']})}>
+           <Select
+             aria-label="Filter by status"
+             value={statusFilter}
+             onChange={(value) => setStatusFilter(value ?? 'all')}
+             data={[
+               { value: 'all', label: 'All statuses' },
+               { value: 'UP', label: 'Up' },
+               { value: 'DOWN', label: 'Down' },
+               { value: 'DOWN_BY_USER', label: 'Disabled' },
+               { value: 'UNKNOWN', label: 'Unknown' },
+             ]}
+           />
+           <Select
+             aria-label="Sort sites"
+             value={sortBy}
+             onChange={(value) => setSortBy(value ?? 'name')}
+             data={[
+               { value: 'name', label: 'Sort by name' },
+               { value: 'status', label: 'Sort by status' },
+               { value: 'active', label: 'Most active transfers' },
+               { value: 'free', label: 'Most free slots' },
+             ]}
+           />
+           <ActionIcon aria-label="Refresh sites" variant="outline" onClick={() => queryClient.invalidateQueries({ queryKey: ['sites'] })}>
              <IconRefresh size="1.1rem" />
            </ActionIcon>
         </Group>
       </Group>
 
-      <Table highlightOnHover>
-	      <Table.Thead>
-	        <Table.Tr>
-	          <Table.Th>Name</Table.Th>
-            <Table.Th>IRC Nick</Table.Th>
-	          <Table.Th>Status</Table.Th>
-	          <Table.Th>Slots</Table.Th>
-	          <Table.Th>Max DN/UP</Table.Th>
-	          <Table.Th>Free Slots</Table.Th>
-	          <Table.Th>Active DN/UP</Table.Th>
-            <Table.Th>Credits (Ratio)</Table.Th>
-            <Table.Th>Rank</Table.Th>
-	          <Table.Th>Actions</Table.Th>
-	        </Table.Tr>
-	      </Table.Thead>
-      <Table.Tbody>{rows}</Table.Tbody>
-    </Table>
+      {error && (
+        <Alert color="yellow" mb="md">Could not refresh sites. Showing the last loaded list.</Alert>
+      )}
+
+      <Table.ScrollContainer minWidth={750} maxHeight="65vh">
+        <Table highlightOnHover stickyHeader>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Name</Table.Th>
+              <Table.Th>IRC Nick</Table.Th>
+              <Table.Th>Status</Table.Th>
+              <Table.Th>Slots</Table.Th>
+              <Table.Th>Max DN/UP</Table.Th>
+              <Table.Th>Free Slots</Table.Th>
+              <Table.Th>Active DN/UP</Table.Th>
+              <Table.Th>Credits (Ratio)</Table.Th>
+              <Table.Th>Rank</Table.Th>
+              <Table.Th>Actions</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>{rows}</Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
     
     {filteredSites.length === 0 && (
       <Text c="dimmed" ta="center" py="xl">No sites found</Text>

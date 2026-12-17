@@ -1,0 +1,66 @@
+/* Tab bar: one scrolling row on narrow screens; once the bar is wide enough,
+   an even grid (5, then 7 columns) so every tab is visible and the columns and
+   separators line up from row to row. Thresholds in rem follow the density. */
+.workspace-tabbar { container-type: inline-size; }
+.workspace-tab-grid {
+  --workspace-tab-gap: 0.5rem;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.25rem var(--workspace-tab-gap);
+  min-width: max-content;
+}
+.workspace-tab-cell {
+  position: relative;
+  display: flex;
+}
+.workspace-tab-cell > button { flex: 1 1 auto; }
+.workspace-tab-cell::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(var(--workspace-tab-gap) / -2);
+  width: 1px;
+  height: 1.25rem;
+  transform: translate(-50%, -50%);
+  background: var(--border);
+}
+.workspace-tab-cell:first-child::before { display: none; }
+@container (min-width: 49rem) {
+  .workspace-tab-grid {
+    --workspace-tab-px: 0.6rem;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(max-content, 1fr));
+    min-width: 0;
+  }
+  .workspace-tab-cell:nth-child(5n + 1)::before { display: none; }
+}
+/* 7 × 2 from 61.5rem: measured need about 61rem with the widest tab active
+   (Vision), so 1280 px windows get two rows instead of 5/5/4. */
+@container (min-width: 61.5rem) {
+  .workspace-tab-grid { --workspace-tab-px: 0.5rem; grid-template-columns: repeat(7, minmax(max-content, 1fr)); }
+  .workspace-tab-cell:nth-child(5n + 1)::before { display: block; }
+  .workspace-tab-cell:nth-child(7n + 1)::before { display: none; }
+}
+
+/* Vision: the highlight of the active tab is one element under the tab list
+   (CbftpTabBar) that glides to a newly chosen tab and takes its colour; a
+   resize moves it without motion (no data-glide). */
+.workspace-tab-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 0.85rem;
+}
+.workspace-tab-indicator[data-glide] {
+  transition:
+    transform 0.4s cubic-bezier(0.2, 0, 0, 1),
+    width 0.4s cubic-bezier(0.2, 0, 0, 1),
+    height 0.4s cubic-bezier(0.2, 0, 0, 1),
+    background-color 0.4s ease,
+    border-color 0.4s ease,
+    box-shadow 0.4s ease;
+}

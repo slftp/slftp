@@ -11,6 +11,8 @@ import { RawCommands } from './RawCommands';
 import { Info } from './Info';
 import { AffilSync } from './AffilSync';
 
+const projectNote = "This optional integration connects to cbftp. For information about the separate slcbftp project, contact DEADC0DE.";
+
 export function Cbftp() {
   const [activeTab, setActiveTab] = useState<string | null>('sites');
 
@@ -36,8 +38,9 @@ export function Cbftp() {
       <Container fluid>
         <Title order={2} mb="md">cbftp Integration</Title>
         <Alert icon={<IconAlertCircle size="1rem" />} title="cbftp Disabled" color="yellow">
-          cbftp integration is disabled. To enable it, set <code>EnableUDP=True</code> in the <code>[UDPConfig]</code> section of your slftp.ini and restart slftp.
+          In native mode, slFtp runs its own FTP transfers.
         </Alert>
+        <Text size="sm" c="dimmed" mt="md">{projectNote}</Text>
       </Container>
     );
   }
@@ -46,7 +49,7 @@ export function Cbftp() {
     <Container fluid>
       <Title order={2} mb="md">cbftp Integration</Title>
       <Text size="sm" c="dimmed" mb="md">
-        Note: This integration does not expose all cbftp API features yet. More to come.
+        {projectNote}
       </Text>
       
       <Tabs value={activeTab} onChange={setActiveTab}>

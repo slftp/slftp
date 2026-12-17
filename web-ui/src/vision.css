@@ -1,0 +1,686 @@
+/* ============================================================
+   SLFTP Web UI - Vision effects (data-fx="rich")
+   The effect-rich layer on top of the flat base in index.css: glass,
+   glows, gradients, hover lifts and the coloured Vision background.
+   Every rule applies only while body[data-fx="rich"] is set; the
+   style condition sits in :where() so each rule keeps the specificity
+   it had before, and page stylesheets still win over it as they did.
+   Only the Vision theme (data-theme="vision") uses this style; the
+   other themes are flat.
+   ============================================================ */
+
+body:where([data-fx="rich"]) {
+  --on-primary: #fff;
+  /* Glass blur of the cbftp surfaces; the flat themes keep the 0px of index.css. */
+  --fx-blur: 20px;
+  --fx-blur-sm: 12px;
+  --fx-blur-lg: 24px;
+}
+
+/* ============================================================
+   VISION - Blue/Purple
+   ============================================================ */
+
+body:where([data-fx="rich"])[data-theme="vision"] {
+  /* Background Colors */
+  --bg-primary: #0f1729;
+  --bg-secondary: #141b2d;
+  --bg-card: rgba(20, 27, 45, 0.85);
+  --bg-card-secondary: rgba(30, 37, 55, 0.6);
+
+  /* Gradients */
+  --gradient-main: linear-gradient(127.09deg, rgba(20, 27, 45, 0.9) 19.41%, rgba(30, 37, 55, 0.7) 76.65%);
+  --gradient-card: linear-gradient(127.09deg, rgba(30, 41, 59, 0.9) 19.41%, rgba(40, 49, 71, 0.7) 76.65%);
+  --gradient-header: linear-gradient(180deg, rgba(15, 23, 42, 0.95) 0%, rgba(15, 23, 42, 0.85) 100%);
+  /* Deep night blue, lit from above; the old diagonal ran into a bright
+     #1e3a8a corner that tinted every page purple-blue. */
+  --gradient-body: radial-gradient(120% 85% at 50% -10%, #131c33 0%, #0c1324 48%, #080d1a 100%);
+
+  /* Primary Colors */
+  --primary: #4f46e5;
+  --primary-light: #818cf8;
+  /* Lit from above like a real key, not a diagonal indigo-to-lavender sweep. */
+  --primary-gradient: linear-gradient(180deg, #6170f0 0%, #4c55d9 100%);
+  --secondary: #22d3ee;
+
+  /* Accent Colors */
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --info: #22d3ee;
+
+  /* Text colours come from index.css only (tuned there for AA contrast);
+     overriding them here dropped muted text to about 3.3:1. */
+
+  /* Borders */
+  --border: rgba(255, 255, 255, 0.12);
+  --border-hover: rgba(255, 255, 255, 0.2);
+
+  /* Shadows */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.4);
+  /* No violet halo around every card: depth comes from the shadow. */
+  --shadow-glow: 0 0 0 transparent;
+
+  /* Glass Effect */
+  --glass: rgba(30, 41, 59, 0.75);
+  --glass-border: rgba(255, 255, 255, 0.1);
+
+  /* Scrollbar */
+  --scrollbar-track: rgba(30, 41, 59, 0.5);
+  --scrollbar-thumb: rgba(203, 213, 245, 0.18);
+  --scrollbar-thumb-hover: rgba(203, 213, 245, 0.3);
+
+  /* Selection */
+  --selection-bg: rgba(79, 70, 229, 0.35);
+  --selection-text: white;
+
+  /* Gradients for Text */
+  --text-gradient-start: white;
+  --text-gradient-end: #94a3b8;
+
+  /* Component Specific */
+  --nav-active-bg: linear-gradient(135deg, rgba(79, 70, 229, 0.2) 0%, rgba(129, 140, 248, 0.12) 100%);
+  --nav-active-border: rgba(79, 70, 229, 0.35);
+  --nav-hover-bg: rgba(79, 70, 229, 0.1);
+  --nav-label-active: #ffffff;
+  --nav-label-inactive: #a3aed0;
+  --app-burger-color: #ffffff;
+  --table-row-odd: rgba(11, 17, 33, 0.55);
+  --table-row-hover: rgba(79, 70, 229, 0.06);
+  --input-focus-border: #818cf8;
+  --input-focus-shadow: 0 0 0 3px rgba(79, 70, 229, 0.2);
+  --card-hover-border: rgba(255, 255, 255, 0.15);
+  --race-release-accent: #60a5fa;
+  --race-release-gradient: linear-gradient(90deg, #3b82f6 0%, #8b5cf6 100%);
+
+
+  /* Background Orbs */
+  --bg-orb-1: rgba(79, 70, 229, 0.12);
+  --bg-orb-2: rgba(34, 211, 238, 0.08);
+  --bg-orb-3: rgba(30, 58, 138, 0.3);
+
+  /* Border Radius */
+  --radius-sm: 8px;
+  --radius: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
+
+  background: var(--gradient-body);
+  background-attachment: fixed;
+  color: var(--text-primary);
+}
+
+/* ============================================================
+   Common Styles Using CSS Variables
+   ============================================================ */
+
+/* Living background - Vision only. A cool key light from above and two
+   faint fill lights drift very slowly behind the page (::before, transform
+   only); a fine, still grain (::after) keeps the dark gradient from banding
+   and gives the surface some tooth. One hue family, no violet/cyan aurora:
+   the colour belongs to the content. Reduced motion keeps the light still. */
+
+body:where([data-fx="rich"])[data-theme="vision"]::before {
+  content: '';
+  position: fixed;
+  inset: -12%;
+  background:
+    radial-gradient(55% 38% at 50% 0%, rgba(150, 172, 255, 0.085) 0%, transparent 72%),
+    radial-gradient(40% 32% at 90% 14%, rgba(122, 150, 235, 0.04) 0%, transparent 70%),
+    radial-gradient(48% 40% at 8% 96%, rgba(70, 98, 190, 0.06) 0%, transparent 72%);
+  pointer-events: none;
+  z-index: -1;
+  animation: vision-drift 46s ease-in-out infinite alternate;
+  animation-play-state: var(--loop-state, running);
+}
+
+body:where([data-fx="rich"])[data-theme="vision"]::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.028;
+  pointer-events: none;
+  z-index: -1;
+}
+
+@keyframes vision-drift {
+  0% { transform: translate3d(-2%, -1.5%, 0) scale(1); }
+  50% { transform: translate3d(2.5%, 1.5%, 0) scale(1.06); }
+  100% { transform: translate3d(-1%, 2.5%, 0) scale(1.02); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:where([data-fx="rich"])[data-theme="vision"]::before,
+  body:where([data-fx="rich"])[data-theme="vision"]::after {
+    animation: none;
+  }
+}
+
+/* Custom Scrollbar */
+
+:where(:root:has(> body[data-fx="rich"]))::-webkit-scrollbar,
+:where(body[data-fx="rich"]) ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+:where(:root:has(> body[data-fx="rich"]))::-webkit-scrollbar-track,
+:where(body[data-fx="rich"]) ::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+  border-radius: 3px;
+}
+
+:where(:root:has(> body[data-fx="rich"]))::-webkit-scrollbar-thumb,
+:where(body[data-fx="rich"]) ::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 3px;
+}
+
+:where(:root:has(> body[data-fx="rich"]))::-webkit-scrollbar-thumb:hover,
+:where(body[data-fx="rich"]) ::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* Card Style */
+
+:where(body[data-fx="rich"]) .vision-card {
+  background: var(--gradient-main);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius);
+  /* A fine light edge on top of the glass. */
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), var(--shadow), var(--shadow-glow);
+  transition: all 0.3s ease;
+}
+
+:where(body[data-fx="rich"]) .vision-card:hover {
+  border-color: var(--card-hover-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), var(--shadow-lg), var(--shadow-glow);
+  transform: translateY(-2px);
+}
+
+/* vision-card variant that keeps the glass/glow look but never lifts on hover —
+   for large panels that wrap an editor/scroll area (lifting while typing is jarring) */
+
+:where(body[data-fx="rich"]) .vision-card.no-lift:hover {
+  transform: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), var(--shadow), var(--shadow-glow);
+}
+
+/* ---------- Hover utilities ----------
+   Mantine v8 silently drops pseudo-selectors ('&:hover') inside the styles prop,
+   which renders as inline styles — hover states live here instead. !important is
+   needed to beat those inline styles; per-element values come via CSS variables. */
+
+:where(body[data-fx="rich"]) .hv-bg:hover {
+  background-color: var(--hv-bg, var(--nav-hover-bg)) !important;
+}
+
+/* Sign-out in the sidebar (Layout): calm at rest, red under the pointer or
+   keyboard focus. Label, icon and edge read these variables. */
+:where(body[data-fx="rich"]) .nav-logout:hover,
+:where(body[data-fx="rich"]) .nav-logout:focus-visible {
+  --logout-tone: #ff6b6b;
+  --logout-edge: rgba(255, 77, 77, 0.22);
+}
+
+:where(body[data-fx="rich"]) .hv-lift:not([data-disabled]):not(:disabled):hover {
+  box-shadow: var(--hv-shadow) !important;
+  transform: var(--hv-lift, none);
+}
+
+:where(body[data-fx="rich"]) .hv-scrollbar {
+  opacity: 0.6;
+  transition: opacity 0.2s ease;
+}
+
+:where(body[data-fx="rich"]) .hv-scrollbar:hover {
+  opacity: 1;
+}
+
+:where(body[data-fx="rich"]) .hv-tab:hover:not([data-active]) {
+  background-color: var(--nav-hover-bg) !important;
+}
+
+:where(body[data-fx="rich"]) .hv-tab[data-active] {
+  background: var(--nav-active-bg) !important;
+  color: var(--text-primary) !important;
+}
+
+/* Compact glass pickers: theme variables keep hover/active states in the same
+   visual language as each palette instead of Mantine's neutral default. */
+
+:where(body[data-fx="rich"]) .glass-picker-option {
+  box-sizing: border-box;
+  border: 1px solid var(--glass-border);
+  border-radius: 0.55rem;
+  background: var(--bg-card);
+  color: var(--mantine-color-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+:where(body[data-fx="rich"]) .glass-picker-option:hover {
+  background: color-mix(in srgb, var(--mantine-color-cyan-6) 14%, var(--table-row-hover));
+  border-color: var(--mantine-color-cyan-5);
+  color: var(--mantine-color-cyan-4);
+  box-shadow: 0 5px 12px color-mix(in srgb, var(--mantine-color-cyan-6) 24%, transparent);
+  transform: translateY(-1px);
+}
+
+:where(body[data-fx="rich"]) .glass-picker-option-active,
+:where(body[data-fx="rich"]) .glass-picker-option-active:hover {
+  background: color-mix(in srgb, var(--mantine-color-cyan-6) 20%, var(--bg-card));
+  border-color: var(--mantine-color-cyan-5);
+  color: var(--mantine-color-cyan-3);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--mantine-color-cyan-6) 35%, transparent);
+  transform: none;
+}
+
+/* Nested surface inside a .vision-card: frosted like its parent. */
+
+:where(body[data-fx="rich"]) .vision-card-secondary {
+  backdrop-filter: blur(var(--fx-blur-sm));
+}
+
+/* Themed Mantine tooltip: use the theme's card surface instead of Mantine's
+   default light-in-dark tooltip (which looked white on the blue-purple/grey
+   themes). Adapts automatically via the per-theme CSS vars. */
+
+:where(body[data-fx="rich"]) .tip-themed {
+  --tooltip-bg: #1f2127;
+  --tooltip-color: #e6e6ea;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+/* Action-button glow for page toolbars — Vision only, ON HOVER only (no
+   constant glow), and never on a disabled button. Reusable kit shared across
+   pages (Rules, Tools, …). Kept deliberately subtle. Use .glow-btn-danger on
+   red/destructive buttons so the halo matches the button colour. */
+
+body[data-fx="rich"] .glow-btn:not([data-disabled]):not(:disabled):hover {
+  box-shadow: 0 0 12px color-mix(in srgb, var(--mantine-color-blue-5) 45%, transparent);
+}
+
+body[data-fx="rich"] .glow-btn-danger:not([data-disabled]):not(:disabled):hover {
+  box-shadow: 0 0 12px color-mix(in srgb, var(--mantine-color-red-5) 45%, transparent);
+}
+
+/* Speedtest log — blend the monospace log into the glass card instead of the
+   default grey Code block (no opaque grey slab, no white text). Blue/purple
+   text that sits in the glassmorphism, and wrap long lines so nothing gets
+   clipped by a horizontal scrollbar. */
+
+:where(body[data-fx="rich"]) .log-glass {
+  color: var(--mantine-color-indigo-4);
+}
+
+/* Warning alerts (yellow) restyled to blend into the glass/blue-purple theme
+   instead of the flat opaque yellow slab. One class, applied to every warning
+   Alert across the app (Dashboard sync notices, SpeedTest, Stats, …) so they
+   stay consistent — amber-on-glass, still clearly readable as a warning. */
+
+:where(body[data-fx="rich"]) .alert-glass-warn {
+  background: color-mix(in srgb, var(--mantine-color-orange-6) 11%, var(--glass)) !important;
+  border: 1px solid color-mix(in srgb, var(--mantine-color-orange-5) 40%, transparent) !important;
+  backdrop-filter: blur(10px);
+  color: var(--mantine-color-text);
+}
+
+:where(body[data-fx="rich"]) .alert-glass-warn .mantine-Alert-icon,
+:where(body[data-fx="rich"]) .alert-glass-warn .mantine-Alert-title {
+  color: var(--mantine-color-orange-4);
+}
+
+/* Pill tabs — reusable across pages (Rules editor tabs, Tools subtabs, …). */
+
+:where(body[data-fx="rich"]) .pill-tab-list {
+  gap: 8px;
+}
+
+:where(body[data-fx="rich"]) .pill-tab {
+  font-weight: 600;
+  color: var(--mantine-color-dimmed);
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition: color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease,
+    border-color 0.18s ease, transform 0.18s ease;
+}
+
+/* ---------- VISION: gradient-filled active pill + glow, animated hover ---------- */
+
+body[data-fx="rich"] .pill-tab:hover:not([data-active]) {
+  color: var(--mantine-color-bright);
+  background: color-mix(in srgb, var(--mantine-primary-color-filled) 14%, transparent);
+  border-color: color-mix(in srgb, var(--mantine-primary-color-filled) 40%, transparent);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--mantine-primary-color-filled) 28%, transparent);
+}
+
+body[data-fx="rich"] .pill-tab[data-active] {
+  color: #fff;
+  background: linear-gradient(135deg,
+    var(--mantine-color-blue-6) 0%, var(--mantine-color-cyan-5) 100%);
+  border-color: transparent;
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--mantine-primary-color-filled) 55%, transparent);
+}
+
+/* Gradient Text */
+
+:where(body[data-fx="rich"]) .gradient-text {
+  background: linear-gradient(135deg, var(--text-gradient-start, white) 0%, var(--text-gradient-end, var(--text-secondary)) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Glow Effects */
+
+:where(body[data-fx="rich"]) .glow-primary {
+  box-shadow: 0 8px 18px -8px rgba(79, 70, 229, 0.7);
+}
+
+/* Button Styles */
+
+:where(body[data-fx="rich"]) .vision-button {
+  background: var(--primary-gradient);
+  border: none;
+  border-radius: var(--radius-sm);
+  color: white;
+  font-weight: 600;
+  padding: 10px 24px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), var(--shadow-sm);
+}
+
+/* Match Mantine's disabled contract explicitly. Active buttons lift;
+   disabled buttons correctly remain inert. */
+
+body[data-fx="rich"] .vision-button:not([data-disabled]):not(:disabled):hover {
+  /* Keeps the gradient: the flat themes' hover in index.css would otherwise
+     paint a pale pill under the white label. */
+  background: var(--primary-gradient);
+  transform: translateY(-1px) !important;
+  filter: brightness(1.07);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), var(--shadow) !important;
+}
+
+/* The combined selector must come after .vision-button: both classes set
+   box-shadow, so source order otherwise silently removes the intended halo. */
+
+body[data-fx="rich"] .vision-button.glow-primary:not([data-disabled]):not(:disabled):hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), var(--shadow),
+    0 10px 22px -10px color-mix(in srgb, var(--primary-light) 70%, transparent) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-fx="rich"] .vision-button:not([data-disabled]):not(:disabled):hover {
+    transform: none !important;
+  }
+}
+
+:where(body[data-fx="rich"]) .vision-button-outline {
+  background: transparent;
+  border: 1px solid var(--primary);
+  color: var(--primary-light);
+}
+
+:where(body[data-fx="rich"]) .vision-button-outline:hover {
+  background: rgba(79, 70, 229, 0.15);
+}
+
+:where(body[data-fx="rich"]) .load-more-glow-btn {
+  border: 1px solid var(--glass-border);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease,
+    background 0.18s ease;
+}
+
+body[data-fx="rich"] .load-more-glow-btn:not([data-disabled]):not(:disabled):hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--primary-light) 48%, transparent);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24),
+    0 0 22px color-mix(in srgb, var(--primary-light) 34%, transparent);
+}
+
+/* ============================================================
+   Mantine Component Overrides Using CSS Variables
+   ============================================================ */
+
+:where(body[data-fx="rich"]) .mantine-AppShell-header {
+  background: var(--gradient-header) !important;
+  backdrop-filter: blur(20px) !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+
+:where(body[data-fx="rich"]) .mantine-AppShell-navbar {
+  background: var(--gradient-main) !important;
+  backdrop-filter: blur(20px) !important;
+  border-right: 1px solid var(--border) !important;
+}
+
+:where(body[data-fx="rich"]) .mantine-Modal-content {
+  background: var(--gradient-card) !important;
+  backdrop-filter: blur(30px) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-lg) !important;
+}
+
+:where(body[data-fx="rich"]) .mantine-Button-root {
+  transition: all 0.3s ease !important;
+}
+
+:where(body[data-fx="rich"]) .mantine-Card-root {
+  transition: all 0.3s ease !important;
+}
+
+/* No Mantine row hover: rows take --table-row-hover from .hv-table */
+
+:where(body[data-fx="rich"]) .mantine-Table-table {
+  --table-hover-color: transparent !important;
+}
+
+/* Focus outline */
+
+:where(body[data-fx="rich"]) *:focus-visible {
+  outline: 2px solid var(--primary-light);
+  outline-offset: 2px;
+}
+
+/* Transitions */
+
+:where(body[data-fx="rich"]) button,
+:where(body[data-fx="rich"]) a,
+:where(body[data-fx="rich"]) input,
+:where(body[data-fx="rich"]) select,
+:where(body[data-fx="rich"]) textarea {
+  transition: all 0.2s ease;
+}
+
+/* Fade in animation: the fadeIn of index.css, longer and from further down.
+   Only timing and distance change, never the name: a new name would play
+   the entrance again on every theme change. */
+
+:where(body[data-fx="rich"]) .fade-in {
+  /* backwards, not forwards: a kept transform would make every .fade-in a
+     containing block, and fixed children (Save All on /sections) would no
+     longer float. */
+  --fade-in-shift: 10px;
+  animation-duration: 0.5s;
+  animation-timing-function: ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(body[data-fx="rich"]) .fade-in {
+    animation: none;
+  }
+}
+
+/* Glass effect helper */
+
+:where(body[data-fx="rich"]) .glass {
+  background: var(--glass);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--glass-border);
+}
+
+/* Card hover effects */
+
+:where(body[data-fx="rich"]) .hover-lift {
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+body[data-fx="rich"] .hover-lift:not([data-disabled]):not(:disabled):hover {
+  /* A small, confident lift; four pixels read as a bounce. */
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-fx="rich"] .hover-lift:not([data-disabled]):not(:disabled):hover,
+  body[data-fx="rich"] .hv-lift:not([data-disabled]):not(:disabled):hover,
+  body[data-fx="rich"] .load-more-glow-btn:not([data-disabled]):not(:disabled):hover {
+    transform: none !important;
+  }
+}
+
+/* Theme transition - smooth switching */
+
+body:where([data-fx="rich"]) {
+  transition: background 0.3s ease, color 0.3s ease;
+}
+
+body:where([data-fx="rich"]) * {
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* Sign-in (Vision): a light runs around the card's edge, the emblem's glow
+   breathes and the background orbs float. Reduced motion keeps the ring as a
+   still highlight and stops the rest. */
+
+@property --vl-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+:where(body[data-fx="rich"]) .vision-login-card {
+  isolation: isolate;
+}
+
+:where(body[data-fx="rich"]) .vision-login-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--vl-angle),
+    transparent 0deg,
+    rgba(129, 140, 248, 1) 45deg,
+    rgba(34, 211, 238, 1) 100deg,
+    transparent 160deg,
+    transparent 200deg,
+    rgba(192, 132, 252, 0.8) 255deg,
+    transparent 315deg
+  );
+  filter: drop-shadow(0 0 6px rgba(129, 140, 248, 0.9));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+  animation: vision-login-ring 7s linear infinite;
+  animation-play-state: var(--loop-state, running);
+}
+
+@keyframes vision-login-ring {
+  to { --vl-angle: 360deg; }
+}
+
+:where(body[data-fx="rich"]) .vision-login-emblem {
+  animation: vision-login-breathe 4.8s ease-in-out infinite;
+  animation-play-state: var(--loop-state, running);
+}
+
+@keyframes vision-login-breathe {
+  0%, 100% { box-shadow: 0 8px 32px rgba(67, 24, 255, 0.45), 0 0 0 1px rgba(134, 140, 255, 0.25); }
+  50% { box-shadow: 0 10px 44px rgba(67, 24, 255, 0.75), 0 0 28px 4px rgba(34, 211, 238, 0.28), 0 0 0 1px rgba(134, 140, 255, 0.5); }
+}
+
+:where(body[data-fx="rich"]) .vision-login-orb {
+  animation: vision-login-float 12s ease-in-out infinite;
+  animation-play-state: var(--loop-state, running);
+}
+
+:where(body[data-fx="rich"]) .vision-login-orb.is-reverse {
+  animation-direction: reverse;
+}
+
+@keyframes vision-login-float {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(30px, -30px) scale(1.1); }
+  66% { transform: translate(-20px, 20px) scale(0.9); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(body[data-fx="rich"]) .vision-login-card::before,
+  :where(body[data-fx="rich"]) .vision-login-emblem,
+  :where(body[data-fx="rich"]) .vision-login-orb {
+    animation: none;
+  }
+}
+
+/* Stat cards of the main dashboard (StatCard, Vision): a light in the card's
+   colour follows the pointer, the card rises and its icon chip glows. */
+
+:where(body[data-fx="rich"]) .vision-stat {
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+:where(body[data-fx="rich"]) .vision-stat::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(260px circle at var(--spot-x, 50%) var(--spot-y, 0%), color-mix(in srgb, var(--stat-glow) 20%, transparent), transparent 65%);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+
+body[data-fx="rich"] .vision-stat:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--stat-glow) 45%, transparent) !important;
+  box-shadow: var(--shadow-lg), 0 12px 36px -12px color-mix(in srgb, var(--stat-glow) 70%, transparent) !important;
+}
+
+body[data-fx="rich"] .vision-stat:hover::after {
+  opacity: 1;
+}
+
+:where(body[data-fx="rich"]) .vision-stat-icon {
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+body[data-fx="rich"] .vision-stat:hover .vision-stat-icon {
+  transform: scale(1.08);
+  box-shadow: 0 0 22px 2px color-mix(in srgb, var(--stat-glow) 55%, transparent) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-fx="rich"] .vision-stat:hover,
+  body[data-fx="rich"] .vision-stat:hover .vision-stat-icon {
+    transform: none;
+  }
+  body[data-fx="rich"] .vision-stat:hover::after {
+    opacity: 0;
+  }
+}

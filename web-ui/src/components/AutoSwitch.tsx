@@ -57,6 +57,7 @@ export function AutoSwitch() {
       <div>
         <Switch
           checked={autoStatus}
+          aria-label="Auto mode"
           onChange={handleToggle}
           disabled={mutation.isPending}
           size="md"

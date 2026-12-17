@@ -1,105 +1,80 @@
-import { Menu, ActionIcon, Tooltip } from '@mantine/core';
-import { IconPalette } from '@tabler/icons-react';
-import { useTheme, type ThemeType } from '../context/ThemeContext';
+import { Menu, ActionIcon, Tooltip, Box } from '@mantine/core';
+import { IconCheck, IconPalette } from '@tabler/icons-react';
+import type { MouseEvent } from 'react';
+import { useTheme, type ThemeChangeOrigin } from '../context/ThemeContext';
+
+const check = <IconCheck size={14} stroke={1.5} style={{ color: 'var(--accent)' }} />;
+
+// Page colour with the accent as a dot, so each theme shows what it looks like.
+function Swatch({ colors: [page, accent] }: { colors: [string, string] }) {
+  return (
+    <Box
+      aria-hidden
+      style={{
+        width: 14,
+        height: 14,
+        borderRadius: '50%',
+        background: `radial-gradient(circle at 50% 50%, ${accent} 0 3px, ${page} 3.5px)`,
+        boxShadow: 'inset 0 0 0 1px var(--border-strong)',
+      }}
+    />
+  );
+}
+
+// Where the theme change starts: the pointer, or the middle of the item when
+// it was chosen with the keyboard (no pointer position).
+function changeOrigin(event: MouseEvent<HTMLElement>): ThemeChangeOrigin {
+  if (event.clientX || event.clientY) return { x: event.clientX, y: event.clientY };
+  const rect = event.currentTarget.getBoundingClientRect();
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
 
 export function ThemeSwitcher() {
-  const { currentTheme, setTheme, themeLabel, availableThemes } = useTheme();
+  const {
+    currentTheme, setTheme, themeLabel, availableThemes,
+    currentDensity, setDensity, densityLabel, availableDensities,
+  } = useTheme();
 
   return (
-    <Menu position="bottom-end" offset={4} withArrow>
+    <Menu position="bottom-end" offset={4} width={200}>
       <Menu.Target>
-        <Tooltip label={`Theme: ${themeLabel}`} position="bottom">
-          <ActionIcon
-            variant="light"
-            size="md"
-            radius="md"
-            style={{
-              background: 'var(--nav-hover-bg)',
-              border: '1px solid var(--border)',
-              color: 'var(--text-secondary)',
-              transition: 'all 0.2s ease',
-            }}
-            styles={{
-              root: {
-                '&:hover': {
-                  background: 'var(--nav-active-bg)',
-                  color: 'var(--text-primary)',
-                },
-              },
-            }}
-          >
-            <IconPalette size="1.1rem" />
+        <Tooltip label={`${themeLabel} · ${densityLabel}`} position="bottom">
+          <ActionIcon variant="default" size="lg" radius="md" aria-label="Appearance">
+            <IconPalette size={18} stroke={1.5} />
           </ActionIcon>
         </Tooltip>
       </Menu.Target>
 
-      <Menu.Dropdown
-        style={{
-          background: 'var(--gradient-card)',
-          backdropFilter: 'blur(20px)',
-          border: '1px solid var(--border)',
-          boxShadow: 'var(--shadow-lg)',
-        }}
-      >
-        <Menu.Label style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>
-          Select Theme
-        </Menu.Label>
+      <Menu.Dropdown>
+        <Menu.Label>Theme</Menu.Label>
         {availableThemes.map((theme) => (
           <Menu.Item
             key={theme.value}
-            leftSection={<span style={{ fontSize: '1rem' }}>{theme.icon}</span>}
-            onClick={() => setTheme(theme.value as ThemeType)}
-            style={{
-              background: currentTheme === theme.value 
-                ? 'var(--nav-active-bg)' 
-                : 'transparent',
-              border: currentTheme === theme.value 
-                ? '1px solid var(--nav-active-border)' 
-                : '1px solid transparent',
-              color: currentTheme === theme.value 
-                ? 'var(--text-primary)' 
-                : 'var(--text-secondary)',
-              fontWeight: currentTheme === theme.value ? 600 : 400,
-              borderRadius: '6px',
-              margin: '2px 4px',
-            }}
+            // A choice of one: Mantine sets role="menuitem", which cannot say
+            // which theme is on; the root keeps the button but says it.
+            renderRoot={(props) => <button {...props} role="menuitemradio" aria-checked={currentTheme === theme.value} />}
+            leftSection={<Swatch colors={theme.swatch} />}
+            rightSection={currentTheme === theme.value ? check : null}
+            onClick={(event) => setTheme(theme.value, changeOrigin(event))}
           >
             {theme.label}
           </Menu.Item>
         ))}
+
+        <Menu.Divider />
+
+        <Menu.Label>Size</Menu.Label>
+        {availableDensities.map((density) => (
+          <Menu.Item
+            key={density.value}
+            renderRoot={(props) => <button {...props} role="menuitemradio" aria-checked={currentDensity === density.value} />}
+            rightSection={currentDensity === density.value ? check : null}
+            onClick={() => setDensity(density.value)}
+          >
+            {density.label}
+          </Menu.Item>
+        ))}
       </Menu.Dropdown>
     </Menu>
-  );
-}
-
-// Simplified toggle button for quick switching between two themes
-export function ThemeToggle() {
-  const { currentTheme, toggleTheme } = useTheme();
-
-  return (
-    <Tooltip label={`Switch to ${currentTheme === 'vision' ? 'Minimal' : 'Vision'} theme`} position="bottom">
-      <ActionIcon
-        variant="light"
-        size="md"
-        radius="md"
-        onClick={toggleTheme}
-        style={{
-          background: 'var(--nav-hover-bg)',
-          border: '1px solid var(--border)',
-          color: 'var(--text-secondary)',
-          transition: 'all 0.2s ease',
-        }}
-        styles={{
-          root: {
-            '&:hover': {
-              background: 'var(--nav-active-bg)',
-              color: 'var(--text-primary)',
-            },
-          },
-        }}
-      >
-        {currentTheme === 'vision' ? '🎨' : '⬜'}
-      </ActionIcon>
-    </Tooltip>
   );
 }

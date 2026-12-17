@@ -1,10 +1,116 @@
-import { Alert, Badge, Button, Card, Center, Group, Loader, ScrollArea, Stack, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Center, Checkbox, UnstyledButton, Group, Loader, ScrollArea, Stack, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { notifications } from '@mantine/notifications';
 import { apiClient } from '../api/client';
 
 type ConfigError = { line: number; message: string };
+
+type MappingRule = {
+  line: number;
+  orig: string;
+  newSection: string;
+  re: RegExp | null;
+};
+
+type MappingSimResult = {
+  finalSection: string;
+  chain: MappingRule[];
+  loopError: boolean;
+};
+
+const wildcardToRegExp = (mask: string): RegExp | null => {
+  let body = '';
+  for (let i = 0; i < mask.length; i++) {
+    const c = mask[i];
+    if (c === '*') body += '[\\s\\S]*';
+    else if (c === '?') body += '[\\s\\S]';
+    else if (c === '[') {
+      const close = mask.indexOf(']', i + 1);
+      if (close === -1) {
+        body += '\\[';
+      } else {
+        let set = mask.slice(i + 1, close);
+        let negate = false;
+        if (set.startsWith('!')) {
+          negate = true;
+          set = set.slice(1);
+        }
+        body += `[${negate ? '^' : ''}${set.replace(/\\/g, '\\\\')}]`;
+        i = close;
+      }
+    } else if ('.+^$()|{}\\/'.includes(c)) body += `\\${c}`;
+    else body += c;
+  }
+  try {
+    return new RegExp(`^${body}$`, 'i');
+  } catch {
+    return null;
+  }
+};
+
+const parseMappingRules = (lines: string[]): MappingRule[] => {
+  const rules: MappingRule[] = [];
+  // Mirrors ProcessConfigLine in precatcher.pas: only an exact (case-sensitive, untrimmed)
+  // known header switches the section, and only lines under [mappings] are mapping rules.
+  const headers = ['[racetool]', '[ignorelist]', '[replace]', '[sections]', '[mappings]', '[channels]', '[pretime]'];
+  let section = '';
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i].replace(/\r$/, '');
+    if (headers.includes(raw)) section = raw;
+    if (section !== '[mappings]' || raw === '[mappings]') continue;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) continue;
+    const semis: number[] = [];
+    for (let j = 0; j < raw.length; j++) {
+      if (raw[j] === ';') semis.push(j);
+    }
+    if (semis.length !== 2) continue;
+    const orig = raw.slice(0, semis[0]).trim().toUpperCase();
+    const newSection = raw.slice(semis[0] + 1, semis[1]).trim().toUpperCase();
+    const maskPart = raw.slice(semis[1] + 1).trim();
+    if (!newSection || !maskPart) continue;
+    const regexLiterals = maskPart.match(/\/.*?\/i?/g);
+    if (regexLiterals) {
+      for (const lit of regexLiterals) {
+        const caseInsensitive = lit.endsWith('/i');
+        const body = lit.slice(1, caseInsensitive ? -2 : -1);
+        let re: RegExp | null = null;
+        try {
+          re = new RegExp(body, caseInsensitive ? 'i' : '');
+        } catch {
+          re = null;
+        }
+        rules.push({ line: i + 1, orig, newSection, re });
+      }
+    } else {
+      for (const token of maskPart.split(',')) {
+        const mask = token.trim();
+        if (!mask) continue;
+        rules.push({ line: i + 1, orig, newSection, re: wildcardToRegExp(mask) });
+      }
+    }
+  }
+  return rules;
+};
+
+const simulateMapping = (rules: MappingRule[], release: string, startSection: string, recursiv: boolean): MappingSimResult => {
+  const walk = (current: string, count: number, chain: MappingRule[]): MappingSimResult => {
+    if (count > 500) return { finalSection: '', chain, loopError: true };
+    for (const rule of rules) {
+      const applicable = (rule.orig === '' && count === 1) || rule.orig === current;
+      if (!applicable || !rule.re) continue;
+      if (rule.re.test(release)) {
+        if (recursiv && rule.newSection !== 'TRASH') {
+          return walk(rule.newSection, count + 1, [...chain, rule]);
+        }
+        return { finalSection: rule.newSection, chain: [...chain, rule], loopError: false };
+      }
+    }
+    return { finalSection: current, chain, loopError: false };
+  };
+  return walk(startSection, 1, []);
+};
 
 export function PrecatcherConfigEditor() {
   const [configContent, setConfigContent] = useState('');
@@ -15,6 +121,8 @@ export function PrecatcherConfigEditor() {
   const [isCheckingSyntax, setIsCheckingSyntax] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [testReleaseName, setTestReleaseName] = useState('');
+  const [testSection, setTestSection] = useState('');
+  const [recursivMapping, setRecursivMapping] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lineNumbersRef = useRef<HTMLPreElement | null>(null);
@@ -39,7 +147,7 @@ export function PrecatcherConfigEditor() {
       setErrors([]);
       notifications.show({ title: 'Loaded', message: 'Precatcher config loaded.', color: 'green' });
     },
-    onError: (err: any) => notifications.show({ title: 'Error', message: err.message, color: 'red' }),
+    onError: (err) => notifications.show({ title: 'Error', message: err.message, color: 'red' }),
   });
 
   // Validate config
@@ -77,7 +185,7 @@ export function PrecatcherConfigEditor() {
       setConfigMd5(data.Md5 || '');
       notifications.show({ title: 'Saved', message: 'Precatcher config saved.', color: 'green' });
     },
-    onError: (err: any) => notifications.show({ title: 'Error', message: err.message, color: 'red' }),
+    onError: (err) => notifications.show({ title: 'Error', message: err.message, color: 'red' }),
   });
 
   // Reload precatcher
@@ -86,14 +194,15 @@ export function PrecatcherConfigEditor() {
       await apiClient.post('/ApiPrecatcherService/ReloadPrecatcher', {});
     },
     onSuccess: () => notifications.show({ title: 'Reloaded', message: 'Precatcher reloaded.', color: 'green' }),
-    onError: (err: any) => notifications.show({ title: 'Error', message: err.message, color: 'red' }),
+    onError: (err) => notifications.show({ title: 'Error', message: err.message, color: 'red' }),
   });
 
   // Syntax check runner
-  const runSyntaxCheck = (content: string, showToast: boolean) => {
+  const { mutate: validateConfig } = validateMutation;
+  const runSyntaxCheck = useCallback((content: string, showToast: boolean) => {
     setIsCheckingSyntax(true);
     setSyntaxOk(null);
-    validateMutation.mutate(content, {
+    validateConfig(content, {
       onSuccess: (data) => {
         let parsed: ConfigError[] = [];
         try {
@@ -109,20 +218,22 @@ export function PrecatcherConfigEditor() {
           else notifications.show({ title: 'Syntax errors', message: `${parsed.length} error(s).`, color: 'red' });
         }
       },
+      onError: () => setIsCheckingSyntax(false),
     });
-  };
+  }, [validateConfig]);
 
   // Debounced syntax check
   useEffect(() => {
     if (!hasLoaded) return;
     const t = setTimeout(() => runSyntaxCheck(configContent, false), 600);
     return () => clearTimeout(t);
-  }, [hasLoaded, configContent]);
+  }, [hasLoaded, configContent, runSyntaxCheck]);
 
   // Auto-load on mount
+  const { mutate: loadConfig } = loadMutation;
   useEffect(() => {
-    loadMutation.mutate();
-  }, []);
+    loadConfig();
+  }, [loadConfig]);
 
 
   const focusLine = (lineNumber: number) => {
@@ -147,58 +258,36 @@ export function PrecatcherConfigEditor() {
     highlight.style.transform = `translate(${-el.scrollLeft}px, ${-el.scrollTop}px)`;
   };
 
-  const matchedLines = useMemo(() => {
-    if (!testReleaseName.trim()) return [];
-    const results: { line: number; text: string }[] = [];
-    for (let i = 0; i < configLines.length; i++) {
-      const line = configLines[i];
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const firstSep = line.indexOf(';');
-      if (firstSep !== 0) continue;
-      const secondSep = line.indexOf(';', firstSep + 1);
-      if (secondSep === -1) continue;
-      const regexText = line.slice(secondSep + 1).trim();
-      if (!regexText.startsWith('/')) continue;
-      const lastSlash = (() => {
-        for (let j = regexText.length - 1; j > 0; j -= 1) {
-          if (regexText[j] !== '/') continue;
-          let backslashes = 0;
-          let k = j - 1;
-          while (k >= 0 && regexText[k] === '\\') {
-            backslashes += 1;
-            k -= 1;
-          }
-          if (backslashes % 2 === 0) return j;
-        }
-        return -1;
-      })();
-      if (lastSlash <= 0) continue;
-      const pattern = regexText.slice(1, lastSlash);
-      const flags = regexText.slice(lastSlash + 1);
-      try {
-        const re = new RegExp(pattern, flags);
-        if (re.test(testReleaseName)) results.push({ line: i + 1, text: line });
-      } catch {
-        continue;
-      }
-    }
-    return results.length > 0 ? [results[0]] : [];
-  }, [configLines, testReleaseName]);
+  const mappingRules = useMemo(() => parseMappingRules(configLines), [configLines]);
 
-  const matchedLineSet = useMemo(() => {
+  const simResult = useMemo(() => {
+    if (!testReleaseName.trim()) return null;
+    return simulateMapping(mappingRules, testReleaseName, testSection.trim().toUpperCase(), recursivMapping);
+  }, [mappingRules, testReleaseName, testSection, recursivMapping]);
+
+  const chain = useMemo(() => simResult?.chain ?? [], [simResult]);
+
+  const chainLines = useMemo(() => {
     const set = new Set<number>();
-    matchedLines.forEach((m) => set.add(m.line));
+    chain.forEach((r) => set.add(r.line));
     return set;
-  }, [matchedLines]);
+  }, [chain]);
+
+  const extraMatches = useMemo(() => {
+    if (!simResult) return [];
+    return mappingRules.filter((r) => r.re && r.re.test(testReleaseName) && !chain.includes(r));
+  }, [mappingRules, simResult, chain, testReleaseName]);
 
   useEffect(() => {
     syncScroll();
-  }, [configContent, matchedLineSet]);
+  }, [configContent, chainLines]);
 
-  useEffect(() => {
-    if (matchedLines.length > 0) focusLine(matchedLines[0].line);
-  }, [matchedLines]);
+  const statusText = useMemo(() => {
+    if (!testReleaseName.trim() || !simResult) return '';
+    if (simResult.loopError) return 'Mapping loop stopped (>500 iterations).';
+    if (simResult.chain.length > 0) return 'Mapping chain resolved.';
+    return testSection.trim() ? 'No applicable rule — section unchanged.' : 'No applicable mapping rule matched.';
+  }, [simResult, testReleaseName, testSection]);
 
   const lineHeightPx = 20;
 
@@ -257,25 +346,54 @@ export function PrecatcherConfigEditor() {
 
       <Card withBorder padding="sm" radius="md">
         <Stack gap="xs">
-          <Text fw={600} size="sm">Test release name</Text>
           <TextInput
+            label="Test release name"
             placeholder="Paste a release name..."
             value={testReleaseName}
             onChange={(e) => setTestReleaseName(e.currentTarget.value)}
           />
-          <Text size="xs" c="dimmed">
-            {matchedLines.length === 0 ? 'No match.' : 'First match highlighted.'}
-          </Text>
-          {matchedLines.length > 0 && (
-            <Card
-              withBorder
-              padding="xs"
-              radius="sm"
-              style={{ cursor: 'pointer' }}
-              onClick={() => focusLine(matchedLines[0].line)}
-            >
-              <Text fw={600} size="sm">Line {matchedLines[0].line}</Text>
-              <Text size="xs" c="dimmed">{matchedLines[0].text}</Text>
+          <TextInput
+            label="Detected section"
+            placeholder="Optional section from the announce"
+            value={testSection}
+            onChange={(e) => setTestSection(e.currentTarget.value)}
+          />
+          <Checkbox
+            label="recursiv_mapping (follow mapping chains)"
+            checked={recursivMapping}
+            onChange={(e) => setRecursivMapping(e.currentTarget.checked)}
+          />
+          {statusText && <Text size="xs" c="dimmed">{statusText}</Text>}
+          {simResult && (
+            <Card withBorder padding="xs" radius="sm">
+              <Group gap="xs">
+                <Text fw={600} size="sm">Final section:</Text>
+                <Badge
+                  color={simResult.loopError ? 'red' : simResult.chain.length > 0 ? 'blue' : 'gray'}
+                  variant="light"
+                >
+                  {simResult.loopError ? 'loop (>500)' : simResult.finalSection || '(empty)'}
+                </Badge>
+              </Group>
+              {chain.length > 0 && (
+                <Stack gap={4} mt={6}>
+                  {chain.map((rule, index) => (
+                    <UnstyledButton key={index} onClick={() => focusLine(rule.line)}>
+                      <Text size="xs">Line {rule.line} · {rule.orig || 'Global'} → {rule.newSection}</Text>
+                    </UnstyledButton>
+                  ))}
+                </Stack>
+              )}
+              {extraMatches.length > 0 && (
+                <Stack gap={4} mt={6}>
+                  <Text size="xs" c="dimmed">Other rules that match the release name</Text>
+                  {extraMatches.map((rule, index) => (
+                    <UnstyledButton key={index} onClick={() => focusLine(rule.line)}>
+                      <Text size="xs" c="dimmed">Line {rule.line} · {rule.orig || 'Global'} → {rule.newSection}</Text>
+                    </UnstyledButton>
+                  ))}
+                </Stack>
+              )}
             </Card>
           )}
         </Stack>
@@ -309,7 +427,7 @@ export function PrecatcherConfigEditor() {
         >
           {Array.from({ length: lineCount }, (_, idx) => {
             const lineNumber = idx + 1;
-            const isMatched = matchedLineSet.has(lineNumber);
+            const isMatched = chainLines.has(lineNumber);
             return (
               <div
                 key={lineNumber}
@@ -346,7 +464,7 @@ export function PrecatcherConfigEditor() {
           >
             {Array.from({ length: lineCount }, (_, idx) => {
               const lineNumber = idx + 1;
-              const isMatched = matchedLineSet.has(lineNumber);
+              const isMatched = chainLines.has(lineNumber);
               return (
                 <div
                   key={`hl-${lineNumber}`}

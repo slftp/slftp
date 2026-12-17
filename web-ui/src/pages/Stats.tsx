@@ -1,10 +1,21 @@
-import { ActionIcon, Alert, Badge, Card, Center, Group, Loader, SegmentedControl, Select, SimpleGrid, Stack, Switch, Table, Text, Title, Tooltip, ThemeIcon } from '@mantine/core';
-import { IconAlertCircle, IconRefresh, IconArrowDownRight, IconArrowUpRight } from '@tabler/icons-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { PageHeader } from '../components/PageHeader';
+import {
+  ActionIcon, Alert, Anchor, Badge, Button, Card, Group, Loader, Progress, SegmentedControl,
+  Select, SimpleGrid, Stack, Switch, Table, Text, Title, UnstyledButton,
+} from '@mantine/core';
+import { IconAlertCircle, IconArrowLeft, IconChevronDown, IconChevronUp, IconRefresh, IconSelector } from '@tabler/icons-react';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
 
-type Period = 'DAY' | 'MONTH' | 'YEAR';
+const PERIODS = [
+  { value: 'DAY', label: 'Day' },
+  { value: 'MONTH', label: 'Month' },
+  { value: 'YEAR', label: 'Year' },
+] as const;
+
+type Period = typeof PERIODS[number]['value'];
 
 type RaceDirEntry = {
   site: string;
@@ -26,65 +37,176 @@ type RaceStatsResponse = {
   enabled: boolean;
   site: string;
   period: Period;
-  sqlPeriod?: string;
   detailed: boolean;
   error?: string;
   sites?: RaceSiteStats[];
-  totalBytes?: number;
-  totalFiles?: number;
 };
 
-const formatBytes = (value: number) => {
-  if (!Number.isFinite(value)) return '-';
-  const abs = Math.abs(value);
+type Traffic = Pick<RaceSiteStats, 'inBytes' | 'outBytes' | 'inFiles' | 'outFiles'>;
+type TrafficRow = Traffic & { name: string };
+type SortKey = 'name' | 'total' | 'inBytes' | 'outBytes' | 'inFiles' | 'outFiles';
+
+const EMPTY_TRAFFIC: Traffic = { inBytes: 0, outBytes: 0, inFiles: 0, outFiles: 0 };
+const IN_COLOR = 'red';
+const OUT_COLOR = 'teal';
+const bytesFor = ({ inBytes, outBytes }: Traffic) => inBytes + outBytes;
+const periodLabel = (period: Period) => PERIODS.find((option) => option.value === period)?.label ?? 'Day';
+const siteKey = (name: string) => name.trim().toUpperCase();
+
+function formatBytes(n: number) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
   let unitIndex = 0;
-  let n = abs;
-  while (n >= 1024 && unitIndex < units.length - 1) {
+  while (Math.abs(n) >= 1024 && unitIndex < units.length - 1) {
     n /= 1024;
     unitIndex += 1;
   }
-  const sign = value < 0 ? '-' : '';
-  const digits = unitIndex === 0 ? 0 : 2;
-  return `${sign}${n.toFixed(digits)} ${units[unitIndex]}`;
-};
+  return `${n.toFixed(unitIndex === 0 ? 0 : 2)} ${units[unitIndex]}`;
+}
 
-const getRatioColor = (inBytes: number, outBytes: number) => {
-  // User request: More Down (Out) than Up (In) is Green.
-  // Less Down (Out) than Up (In) is Red.
-  // Note: InBytes = Upload to Site, OutBytes = Download from Site.
-  if (outBytes > inBytes) return 'teal';
-  return 'red';
-};
+function Ratio({ inBytes, outBytes }: Traffic) {
+  const color = outBytes > inBytes ? OUT_COLOR : inBytes > outBytes ? IN_COLOR : 'gray';
+  const label = outBytes > 0 ? (inBytes / outBytes).toFixed(2) : inBytes > 0 ? '∞' : '—';
+  return <Badge variant="light" color={color}>{label}</Badge>;
+}
 
-const formatRatio = (inBytes: number, outBytes: number) => {
-  if (outBytes === 0) return inBytes > 0 ? '0.00' : '-'; // Avoid infinity if possible, or handle gracefully
-  return (inBytes / outBytes).toFixed(2);
-};
+function TrafficTable({ rows, detail, siteLink }: {
+  rows: TrafficRow[];
+  detail: boolean;
+  siteLink: (name: string) => string | undefined;
+}) {
+  const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: 'total', descending: true });
+  const metric = (row: TrafficRow, key: Exclude<SortKey, 'name'>) => key === 'total' ? bytesFor(row) : row[key];
+  const sorted = [...rows].sort((a, b) => {
+    const order = sort.key === 'name' ? a.name.localeCompare(b.name) : metric(a, sort.key) - metric(b, sort.key);
+    return (sort.descending ? -order : order) || a.name.localeCompare(b.name);
+  });
+  const maxTraffic = rows.reduce((max, row) => Math.max(max, bytesFor(row)), 0);
+  const columns: { key: SortKey; label: string }[] = [
+    { key: 'name', label: detail ? 'Peer' : 'Site' },
+    { key: 'total', label: 'Total traffic' },
+    { key: 'inBytes', label: 'Incoming' },
+    { key: 'outBytes', label: 'Outgoing' },
+    { key: 'inFiles', label: 'Files in' },
+    { key: 'outFiles', label: 'Files out' },
+  ];
+  const numeric = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
+
+  return (
+    <Table.ScrollContainer minWidth={detail ? 650 : 730}>
+      <Table striped highlightOnHover verticalSpacing="sm" aria-label={detail ? 'Traffic by peer' : 'Traffic by site'}>
+        <Table.Thead>
+          <Table.Tr>
+            {columns.map(({ key, label }) => {
+              const active = sort.key === key;
+              const Icon = active ? (sort.descending ? IconChevronDown : IconChevronUp) : IconSelector;
+              return (
+                <Table.Th key={key} scope="col" style={key === 'name' ? undefined : numeric}
+                  aria-sort={active ? (sort.descending ? 'descending' : 'ascending') : undefined}>
+                  <UnstyledButton
+                    type="button"
+                    onClick={() => setSort({ key, descending: active ? !sort.descending : key !== 'name' })}
+                  >
+                    <Group gap={4} wrap="nowrap" component="span">
+                      {label}
+                      <Icon size={14} aria-hidden="true" />
+                    </Group>
+                  </UnstyledButton>
+                </Table.Th>
+              );
+            })}
+            {!detail && <Table.Th scope="col" style={numeric}>Ratio (in/out)</Table.Th>}
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {sorted.map((row) => {
+            const to = siteLink(row.name);
+            return (
+              <Table.Tr key={row.name}>
+                <Table.Th scope="row">
+                  {to ? <Anchor component={Link} to={to} fw={600}>{row.name}</Anchor> : row.name}
+                </Table.Th>
+                <Table.Td style={numeric}>
+                  {formatBytes(bytesFor(row))}
+                  {maxTraffic > 0 && (
+                    <Progress.Root size="xs" mt={4} aria-hidden="true">
+                      <Progress.Section value={100 * row.inBytes / maxTraffic} color={IN_COLOR} />
+                      <Progress.Section value={100 * row.outBytes / maxTraffic} color={OUT_COLOR} />
+                    </Progress.Root>
+                  )}
+                </Table.Td>
+                <Table.Td style={numeric}>{formatBytes(row.inBytes)}</Table.Td>
+                <Table.Td style={numeric}>{formatBytes(row.outBytes)}</Table.Td>
+                <Table.Td style={numeric}>{row.inFiles.toLocaleString()}</Table.Td>
+                <Table.Td style={numeric}>{row.outFiles.toLocaleString()}</Table.Td>
+                {!detail && <Table.Td style={numeric}><Ratio {...row} /></Table.Td>}
+              </Table.Tr>
+            );
+          })}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
+  );
+}
+
+function peerTraffic({ inBySite = [], outBySite = [] }: RaceSiteStats) {
+  const peers = new Map<string, TrafficRow>();
+  const rowFor = (name: string) => {
+    const key = siteKey(name);
+    let row = peers.get(key);
+    if (!row) {
+      row = { name, ...EMPTY_TRAFFIC };
+      peers.set(key, row);
+    }
+    return row;
+  };
+  for (const entry of inBySite) {
+    const row = rowFor(entry.site);
+    row.inBytes += entry.bytes;
+    row.inFiles += entry.files;
+  }
+  for (const entry of outBySite) {
+    const row = rowFor(entry.site);
+    row.outBytes += entry.bytes;
+    row.outFiles += entry.files;
+  }
+  return [...peers.values()];
+}
 
 export function Stats() {
-  const queryClient = useQueryClient();
-  const [site, setSite] = useState<string>('*');
-  const [period, setPeriod] = useState<Period>('DAY');
-  const [detailed, setDetailed] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const site = siteKey(searchParams.get('site') ?? '') || '*';
+  const period = PERIODS.find(({ value }) => value === searchParams.get('period')?.trim().toUpperCase())?.value ?? 'DAY';
+  const allSites = site === '*';
+  const detailed = !allSites && searchParams.get('detailed') !== '0';
 
-  const { data: sitesList } = useQuery({
+  function statsParams(nextSite: string, nextPeriod: Period, nextDetailed: boolean) {
+    const params = new URLSearchParams(searchParams);
+    if (nextSite === '*') params.delete('site');
+    else params.set('site', nextSite);
+    if (nextPeriod === 'DAY') params.delete('period');
+    else params.set('period', nextPeriod);
+    if (nextSite !== '*' && !nextDetailed) params.set('detailed', '0');
+    else params.delete('detailed');
+    return params;
+  }
+
+  function sitePath(nextSite: string) {
+    const params = statsParams(siteKey(nextSite), period, true).toString();
+    return params ? `/stats?${params}` : '/stats';
+  }
+
+  const { data: sitesList = [] } = useQuery({
     queryKey: ['sites-for-stats'],
     queryFn: async (): Promise<string[]> => {
-      const res = await apiClient.post('/ApiSitesService/GetSites', { Filter: '' });
-
-      let responseData = res.data;
-      if (res.data.result && Array.isArray(res.data.result)) {
-        responseData = res.data.result[0];
-      }
-
-      const rawSites = responseData?.Sites;
-      if (!rawSites) return [];
-
+      const { data } = await apiClient.post('/ApiSitesService/GetSites', { Filter: '' });
+      const response = Array.isArray(data?.result) ? data.result[0] : data;
+      const rawSites = response?.Sites;
       try {
-        const parsed = typeof rawSites === 'string' ? JSON.parse(rawSites) : rawSites;
+        const parsed: unknown = typeof rawSites === 'string' ? JSON.parse(rawSites) : rawSites;
         if (!Array.isArray(parsed)) return [];
-        return parsed.map((s: any) => s?.name).filter((n: any) => typeof n === 'string' && n.length > 0);
+        return parsed
+          .map((s: { name?: unknown } | null) => s?.name)
+          .filter((name): name is string => typeof name === 'string' && !!name.trim());
       } catch {
         return [];
       }
@@ -93,309 +215,177 @@ export function Stats() {
     refetchOnWindowFocus: false,
   });
 
-  const siteOptions = useMemo(() => {
-    const names = Array.from(new Set(sitesList ?? [])).sort((a, b) => a.localeCompare(b));
-    return [
-      { value: '*', label: 'All sites (*)' },
-      ...names.map((name) => ({ value: name, label: name })),
-    ];
-  }, [sitesList]);
-
-  const { data, isLoading, error, isFetching } = useQuery({
+  const raceStats = useQuery({
     queryKey: ['race-stats', site, period, detailed],
-    queryFn: async (): Promise<RaceStatsResponse> => {
-      const res = await apiClient.post('/ApiStatsService/GetRaceStats', { SiteName: site, Period: period, Detailed: detailed });
-
-      let payload: any = res.data;
-      if (payload?.result && Array.isArray(payload.result)) {
-        payload = payload.result[0];
+    queryFn: async ({ signal }): Promise<RaceStatsResponse> => {
+      const { data } = await apiClient.post(
+        '/ApiStatsService/GetRaceStats',
+        { SiteName: site, Period: period, Detailed: detailed },
+        { signal },
+      );
+      const result = Array.isArray(data?.result) ? data.result[0] : data;
+      const payload: RaceStatsResponse = typeof result === 'string' ? JSON.parse(result) : result;
+      if (!payload || siteKey(payload.site ?? '') !== site || payload.period !== period) {
+        throw new Error('The server returned stats for a different site or period.');
       }
-      if (typeof payload === 'string') {
-        payload = JSON.parse(payload);
-      }
-      return payload as RaceStatsResponse;
+      return payload;
+    },
+    placeholderData: (previous, previousQuery) => {
+      const previousKey = previousQuery?.queryKey;
+      return previous?.enabled && !previous.error && previousKey?.[1] === site && previousKey[3] === detailed
+        ? previous
+        : undefined;
     },
     refetchInterval: 30000,
     refetchOnWindowFocus: false,
   });
 
+  const { data, error, isFetching, isPlaceholderData, isPending, isPaused } = raceStats;
   const statsSites = data?.sites ?? [];
-  const totals = useMemo(() => {
-    const totalInBytes = statsSites.reduce((acc, s) => acc + (s.inBytes ?? 0), 0);
-    const totalOutBytes = statsSites.reduce((acc, s) => acc + (s.outBytes ?? 0), 0);
-    const totalInFiles = statsSites.reduce((acc, s) => acc + (s.inFiles ?? 0), 0);
-    const totalOutFiles = statsSites.reduce((acc, s) => acc + (s.outFiles ?? 0), 0);
-    return {
-      totalInBytes,
-      totalOutBytes,
-      totalInFiles,
-      totalOutFiles,
-      totalBytes: totalInBytes + totalOutBytes,
-      totalFiles: totalInFiles + totalOutFiles,
-    };
-  }, [statsSites]);
-
-  const sortedSites = useMemo(() => {
-    const copy = [...statsSites];
-    copy.sort((a, b) => (b.inBytes + b.outBytes) - (a.inBytes + a.outBytes));
-    return copy;
-  }, [statsSites]);
-
-  const selectedSite = site === '*' ? null : statsSites[0] ?? null;
-
-  if (isLoading) return <Center h={400}><Loader size="xl" /></Center>;
-
-  if (error) return (
-    <Alert icon={<IconAlertCircle size="1rem" />} title="Connection Error" color="red">
-      Could not load stats from slftp API.
-      <br />
-      Error: {error.message}
-    </Alert>
-  );
-
-  if (!data?.enabled) return (
-    <Alert icon={<IconAlertCircle size="1rem" />} title="Stats Disabled" color="yellow">
-      {data?.error || 'Stats are disabled.'}
-    </Alert>
-  );
+  const selectedSite = allSites ? undefined : statsSites.find(({ name }) => siteKey(name) === site);
+  const totals = statsSites.reduce<Traffic>((sum, row) => ({
+    inBytes: sum.inBytes + row.inBytes,
+    outBytes: sum.outBytes + row.outBytes,
+    inFiles: sum.inFiles + row.inFiles,
+    outFiles: sum.outFiles + row.outFiles,
+  }), EMPTY_TRAFFIC);
+  const knownSites = new Map([...sitesList, ...statsSites.map(({ name }) => name)].map((name) => [siteKey(name), name]));
+  const siteOptions = new Map(knownSites);
+  if (!allSites && !siteOptions.has(site)) siteOptions.set(site, site);
+  const options = [
+    { value: '*', label: 'All sites' },
+    ...[...siteOptions].sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label })),
+  ];
+  const peers = selectedSite && detailed ? peerTraffic(selectedSite) : [];
 
   return (
     <Stack>
-      <Title order={2}>Stats</Title>
+      <PageHeader tab="stats" title="Statistics" actions={!allSites && (
+          <Button component={Link} to={sitePath('*')} variant="subtle" leftSection={<IconArrowLeft size={16} />}>
+            All sites
+          </Button>
+      )} />
 
       <Card withBorder radius="md" padding="lg">
-        <Group justify="space-between" align="flex-end" wrap="wrap">
-          <Group wrap="wrap">
+        <Group align="flex-end" justify="space-between">
+          <Group align="flex-end">
             <Select
               label="Site"
-              data={siteOptions}
+              data={options}
               value={site}
-              onChange={(v) => setSite(v || '*')}
+              onChange={(value) => value && value !== site && setSearchParams(statsParams(value, period, true))}
+              allowDeselect={false}
               searchable
+              nothingFoundMessage="No matching sites"
               w={240}
+              maw="100%"
             />
-
             <div>
-              <Text size="sm" fw={500} mb={4}>Period</Text>
+              <Text id="stats-period-label" size="sm" fw={500} mb={4}>Period</Text>
               <SegmentedControl
+                aria-labelledby="stats-period-label"
                 value={period}
-                onChange={(v) => setPeriod(v as Period)}
-                data={[
-                  { value: 'DAY', label: 'Day' },
-                  { value: 'MONTH', label: 'Month' },
-                  { value: 'YEAR', label: 'Year' },
-                ]}
+                onChange={(value) => setSearchParams(statsParams(site, value as Period, detailed))}
+                data={PERIODS.map((option) => ({ ...option }))}
               />
             </div>
-
-            <Switch
-              label="Detailed"
-              checked={detailed}
-              onChange={(e) => setDetailed(e.currentTarget.checked)}
-              mt={24}
-            />
+            {!allSites && (
+              <Switch
+                label="Peer details"
+                checked={detailed}
+                onChange={(event) => setSearchParams(statsParams(site, period, event.currentTarget.checked))}
+                mb="xs"
+              />
+            )}
           </Group>
-
-          <Tooltip label="Refresh">
-            <ActionIcon
-              variant="default"
-              size="lg"
-              loading={isFetching}
-              onClick={() => queryClient.invalidateQueries({ queryKey: ['race-stats'] })}
-              aria-label="Refresh stats"
-            >
-              <IconRefresh size="1.2rem" />
-            </ActionIcon>
-          </Tooltip>
+          <ActionIcon
+            variant="default"
+            size="lg"
+            loading={isFetching}
+            onClick={() => void raceStats.refetch()}
+            aria-label="Refresh stats"
+            title="Refresh stats"
+          >
+            <IconRefresh size="1.2rem" />
+          </ActionIcon>
         </Group>
-
         <Text size="xs" c="dimmed" mt="sm">
-          Note: Results depend on server settings (e.g. `slftp.ini` → `[stats] delete_after_days` retention and `[stats] min_filesize` filtering).
-          If `delete_after_days` is set, `MONTH`/`YEAR` may include less data than expected.
+          Periods start at the beginning of the UTC day, month, or year. Results reflect the server’s stats retention and minimum file size.
         </Text>
-
-        {data?.error && (
-          <Alert mt="md" icon={<IconAlertCircle size="1rem" />} title="Stats Error" color="yellow">
-            {data.error}
-          </Alert>
-        )}
       </Card>
 
-      <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
-        <Card withBorder radius="md" padding="lg">
-          <Group justify="space-between">
-            <div>
-              <Text size="xs" c="dimmed" fw={700} tt="uppercase">Total In (Upload)</Text>
-              <Text fw={700} size="xl" c="red">{formatBytes(totals.totalInBytes)}</Text>
-              <Text size="sm" c="dimmed">{totals.totalInFiles} files</Text>
-            </div>
-            <ThemeIcon color="red" variant="light" size={38} radius="md">
-              <IconArrowDownRight size="1.8rem" />
-            </ThemeIcon>
-          </Group>
-        </Card>
-
-        <Card withBorder radius="md" padding="lg">
-          <Group justify="space-between">
-            <div>
-              <Text size="xs" c="dimmed" fw={700} tt="uppercase">Total Out (Download)</Text>
-              <Text fw={700} size="xl" c="teal">{formatBytes(totals.totalOutBytes)}</Text>
-              <Text size="sm" c="dimmed">{totals.totalOutFiles} files</Text>
-            </div>
-            <ThemeIcon color="teal" variant="light" size={38} radius="md">
-               <IconArrowUpRight size="1.8rem" />
-            </ThemeIcon>
-          </Group>
-        </Card>
-
-        <Card withBorder radius="md" padding="lg">
-          <Text size="xs" c="dimmed" fw={700} tt="uppercase">Total Traffic</Text>
-          <Text fw={700} size="xl">{formatBytes(totals.totalBytes)}</Text>
-          <Group gap="xs">
-            <Text size="sm" c="dimmed">{totals.totalFiles} files</Text>
-            <Badge variant="light">{statsSites.length} sites</Badge>
-          </Group>
-        </Card>
-      </SimpleGrid>
-
-      {site === '*' && (
-        <Card withBorder radius="md" padding="lg">
-          <Group justify="space-between" mb="sm">
-            <Title order={4}>Sites Overview</Title>
-            <Text size="sm" c="dimmed">Sorted by total traffic</Text>
-          </Group>
-
-          <Table striped highlightOnHover withTableBorder withColumnBorders>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Site</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Total</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Ratio (Up/Down)</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>In (Up)</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Out (Down)</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Files (in/out)</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {sortedSites.map((s) => {
-                const totalBytes = s.inBytes + s.outBytes;
-                const ratioColor = getRatioColor(s.inBytes, s.outBytes);
-                return (
-                  <Table.Tr key={s.name}>
-                    <Table.Td fw={500}>{s.name}</Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }}>{formatBytes(totalBytes)}</Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }}>
-                       <Badge variant="filled" color={ratioColor}>
-                         {formatRatio(s.inBytes, s.outBytes)}
-                       </Badge>
-                    </Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }} c="red">{formatBytes(s.inBytes)}</Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }} c="teal">{formatBytes(s.outBytes)}</Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }}>{s.inFiles}/{s.outFiles}</Table.Td>
-                  </Table.Tr>
-                );
-              })}
-            </Table.Tbody>
-          </Table>
-        </Card>
+      {isPlaceholderData && data && (
+        <Alert role="status" color="blue" title={isPaused ? 'Waiting for a connection' : `Loading ${periodLabel(period).toLowerCase()} stats`}>
+          Showing previous results for the selected site filter ({periodLabel(data.period).toLowerCase()}).
+        </Alert>
+      )}
+      {isPending && (
+        <Group role="status" gap="xs">
+          {isFetching && <Loader size="sm" />}
+          <Text size="sm">{isPaused ? 'Waiting for a connection…' : 'Loading transfer stats…'}</Text>
+        </Group>
+      )}
+      {error && (
+        <Alert icon={<IconAlertCircle size={16} />} title={data ? 'Could not refresh stats' : 'Could not load stats'} color="red" role="alert">
+          {error.message}{data && ' Showing the last loaded results.'}
+        </Alert>
+      )}
+      {data && (!data.enabled || data.error) && (
+        <Alert icon={<IconAlertCircle size={16} />} title={data.enabled ? 'Stats unavailable' : 'Stats disabled'} color="yellow" role="status">
+          {data.error || 'Stats are disabled on this server.'}
+        </Alert>
       )}
 
-      {selectedSite && (
-        <Card withBorder radius="md" padding="lg">
-          <Group justify="space-between" mb="sm">
-            <Title order={4}>Site Details: {selectedSite.name}</Title>
-            <Group>
-              <Badge size="lg" variant="filled" color={getRatioColor(selectedSite.inBytes, selectedSite.outBytes)}>
-                Ratio: {formatRatio(selectedSite.inBytes, selectedSite.outBytes)}
-              </Badge>
-              <Badge variant="light">{period}</Badge>
-            </Group>
+      {data?.enabled && !data.error && (
+        <>
+          <Group>
+            <Title order={3}>{selectedSite?.name ?? 'All sites'}</Title>
+            <Badge variant="light">{periodLabel(data.period)}</Badge>
+            {selectedSite && (
+              <Group gap={4}>
+                <Text size="sm" c="dimmed">Ratio (in/out)</Text>
+                <Ratio {...selectedSite} />
+              </Group>
+            )}
           </Group>
-          <SimpleGrid cols={{ base: 1, sm: 2 }}>
-            <Card withBorder radius="md" padding="md">
-              <Group justify="space-between">
-                 <div>
-                    <Text size="xs" c="dimmed" fw={700} tt="uppercase">In (Upload)</Text>
-                    <Text fw={700} size="lg" c="red">{formatBytes(selectedSite.inBytes)}</Text>
-                    <Text size="sm" c="dimmed">{selectedSite.inFiles} files</Text>
-                 </div>
-                 <ThemeIcon color="red" variant="light">
-                    <IconArrowDownRight />
-                 </ThemeIcon>
-              </Group>
-            </Card>
-            <Card withBorder radius="md" padding="md">
-              <Group justify="space-between">
-                 <div>
-                    <Text size="xs" c="dimmed" fw={700} tt="uppercase">Out (Download)</Text>
-                    <Text fw={700} size="lg" c="teal">{formatBytes(selectedSite.outBytes)}</Text>
-                    <Text size="sm" c="dimmed">{selectedSite.outFiles} files</Text>
-                 </div>
-                 <ThemeIcon color="teal" variant="light">
-                    <IconArrowUpRight />
-                 </ThemeIcon>
-              </Group>
-            </Card>
+          <SimpleGrid cols={{ base: 1, sm: 3 }}>
+            {[
+              { label: 'Incoming (uploaded to site)', bytes: totals.inBytes, files: totals.inFiles, color: IN_COLOR },
+              { label: 'Outgoing (downloaded from site)', bytes: totals.outBytes, files: totals.outFiles, color: OUT_COLOR },
+              { label: 'Total traffic (in + out)', bytes: bytesFor(totals), files: totals.inFiles + totals.outFiles },
+            ].map(({ label, bytes, files, color }) => (
+              <Card key={label} withBorder radius="md" padding="lg">
+                <Text size="sm" c="dimmed">{label}</Text>
+                <Text fw={700} size="xl" c={color}>{formatBytes(bytes)}</Text>
+                <Text size="sm" c="dimmed">{files.toLocaleString()} {files === 1 ? 'file' : 'files'}</Text>
+              </Card>
+            ))}
           </SimpleGrid>
-        </Card>
-      )}
-
-      {selectedSite && detailed && (
-        <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          <Card withBorder radius="md" padding="lg">
-            <Title order={5} mb="sm" c="red">Inbound (from)</Title>
-            <Table striped highlightOnHover withTableBorder>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Site</Table.Th>
-                  <Table.Th style={{ textAlign: 'right' }}>Traffic</Table.Th>
-                  <Table.Th style={{ textAlign: 'right' }}>Files</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {(selectedSite.inBySite ?? []).map((e) => (
-                  <Table.Tr key={e.site}>
-                    <Table.Td>{e.site}</Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }}>{formatBytes(e.bytes)}</Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }}>{e.files}</Table.Td>
-                  </Table.Tr>
-                ))}
-                {(selectedSite.inBySite ?? []).length === 0 && (
-                  <Table.Tr>
-                    <Table.Td colSpan={3}><Text c="dimmed">No data</Text></Table.Td>
-                  </Table.Tr>
-                )}
-              </Table.Tbody>
-            </Table>
-          </Card>
-
-          <Card withBorder radius="md" padding="lg">
-            <Title order={5} mb="sm" c="teal">Outbound (to)</Title>
-            <Table striped highlightOnHover withTableBorder>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Site</Table.Th>
-                  <Table.Th style={{ textAlign: 'right' }}>Traffic</Table.Th>
-                  <Table.Th style={{ textAlign: 'right' }}>Files</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {(selectedSite.outBySite ?? []).map((e) => (
-                  <Table.Tr key={e.site}>
-                    <Table.Td>{e.site}</Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }}>{formatBytes(e.bytes)}</Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }}>{e.files}</Table.Td>
-                  </Table.Tr>
-                ))}
-                {(selectedSite.outBySite ?? []).length === 0 && (
-                  <Table.Tr>
-                    <Table.Td colSpan={3}><Text c="dimmed">No data</Text></Table.Td>
-                  </Table.Tr>
-                )}
-              </Table.Tbody>
-            </Table>
-          </Card>
-        </SimpleGrid>
+          {allSites && (
+            <Card withBorder radius="md" padding="lg">
+              <Title order={4} mb="sm">Traffic by site</Title>
+              {statsSites.length > 0 ? (
+                <TrafficTable key="sites" rows={statsSites} detail={false} siteLink={sitePath} />
+              ) : (
+                <Text c="dimmed">No sites are available.</Text>
+              )}
+            </Card>
+          )}
+          {statsSites.length > 0 && totals.inFiles + totals.outFiles === 0 && (
+            <Text c="dimmed" role="status">No transfers in the displayed period.</Text>
+          )}
+          {selectedSite && detailed && peers.length > 0 && (
+            <Card withBorder radius="md" padding="lg">
+              <Title order={4} mb="sm">Peer exchange</Title>
+              <TrafficTable
+                key={site}
+                rows={peers}
+                detail
+                siteLink={(name) => siteKey(name) !== site && knownSites.has(siteKey(name)) ? sitePath(name) : undefined}
+              />
+            </Card>
+          )}
+        </>
       )}
     </Stack>
   );
