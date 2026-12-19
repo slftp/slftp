@@ -19,6 +19,7 @@ type
     SiteName: string;
     Reason: string;
     KbEvent: string;
+    DedupKey: string; //< key which suppresses duplicates, empty if there is none
   end;
 
   TIssueEvents = array of TIssueEvent;
@@ -42,7 +43,11 @@ type
     destructor Destroy; override;
 
     procedure Clear;
+    { Removes all issues of the given types. They can be reported again right away.
+      @param(aTypesCsv comma separated issue types) }
     procedure ClearByTypes(const aTypesCsv: string);
+    { Removes all issues of a section. They can be reported again right away.
+      @param(aSection section name) }
     procedure ClearBySection(const aSection: string);
     procedure AddIssue(const aIssueType, aSection, aReleaseName, aSiteName, aReason, aKbEvent: string;
       const aDedupKey: string = ''; const aDedupTtlSeconds: integer = 0);
@@ -188,7 +193,10 @@ begin
       if FEvents[idx].Id = 0 then
         Continue;
       if CsvContainsType(typesUpper, NormalizeType(FEvents[idx].IssueType)) then
+      begin
         FEvents[idx].Id := 0; // Mark as deleted
+        FDedupLastSeen.Remove(FEvents[idx].DedupKey);
+      end;
     end;
   finally
     FLock.Leave;
@@ -213,7 +221,10 @@ begin
       if FEvents[idx].Id = 0 then
         Continue;
       if UpperCase(Trim(FEvents[idx].Section)) = sectionUpper then
+      begin
         FEvents[idx].Id := 0; // Mark as deleted
+        FDedupLastSeen.Remove(FEvents[idx].DedupKey);
+      end;
     end;
   finally
     FLock.Leave;
@@ -244,6 +255,7 @@ begin
     ev.SiteName := aSiteName;
     ev.Reason := aReason;
     ev.KbEvent := aKbEvent;
+    ev.DedupKey := aDedupKey;
     AppendEvent(ev);
   finally
     FLock.Leave;

@@ -22,12 +22,13 @@ type
     procedure TestIsSiteFilteredForIssueType_UnknownType_ReturnsFalse;
     procedure TestIssueLogFiltered_WhenNotFiltered_CallsGlIssueLogProc;
     procedure TestIssueLogFiltered_WhenFiltered_DoesNotCallGlIssueLogProc;
+    procedure TestClearedIssuesCanBeReportedAgain;
   end;
 
 implementation
 
 uses
-  SysUtils, Classes, slapi.issueshook, encinifile, mrdohutils;
+  SysUtils, Classes, slapi.issueshook, slapi.issues, encinifile, mrdohutils;
 
 const
   TEST_SITE_A = 'site-alpha';
@@ -163,6 +164,36 @@ begin
     spamcfg.WriteString('kb', 'skip_sites', fSavedList);
     spamcfg.UpdateFile;
     GlIssueLogProc := nil;
+  end;
+end;
+
+procedure TTestSlapiIssuesHook.TestClearedIssuesCanBeReportedAgain;
+var
+  fStore: TIssuesStore;
+
+  procedure Report;
+  begin
+    fStore.AddIssue('SKIP', TEST_SECTION_A, 'release-name', TEST_SITE_A, 'reason text', 'NEWDIR', 'dedup-key', 300);
+  end;
+
+begin
+  // the application's store: a second one cannot be created, its lock name is taken
+  fStore := IssuesStore;
+  fStore.Clear;
+  try
+    Report;
+    Report;
+    CheckEquals(1, Length(fStore.GetSnapshot(10, 0, '')), 'the duplicate must be dropped');
+
+    fStore.ClearByTypes('SKIP');
+    Report;
+    CheckEquals(1, Length(fStore.GetSnapshot(10, 0, '')), 'must be listed again after clearing its type');
+
+    fStore.ClearBySection(TEST_SECTION_A);
+    Report;
+    CheckEquals(1, Length(fStore.GetSnapshot(10, 0, '')), 'must be listed again after clearing its section');
+  finally
+    fStore.Clear;
   end;
 end;
 

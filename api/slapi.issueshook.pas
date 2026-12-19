@@ -12,10 +12,20 @@ type
 var
   GlIssueLogProc: TIssueLogProc = nil;
 
+{ Checks a site name against a filter list.
+  @param(aFilterList comma separated site names or masks)
+  @param(aSiteName site to look up)
+  @returns(@true if an entry of the list matches the site) }
 function SiteFilterMatches(const aFilterList, aSiteName: string): Boolean;
+{ Checks whether the spam configuration hides an issue type for a site.
+  @param(aIssueType SKIP, DONT_MATCH, NUKE or MISSING_SECTION)
+  @param(aSiteName site of the issue)
+  @returns(@true if the site is in the filter list of this type) }
 function IsSiteFilteredForIssueType(const aIssueType, aSiteName: string): Boolean;
 procedure IssueLog(const aIssueType, aSection, aReleaseName, aSiteName, aReason, aKbEvent: string;
   const aDedupKey: string = ''; const aDedupTtlSeconds: integer = 0);
+{ Like @link(IssueLog), but drops the issue if the site is filtered for this type, see
+  @link(IsSiteFilteredForIssueType). The parameters are the same. }
 procedure IssueLogFiltered(const aIssueType, aSection, aReleaseName, aSiteName, aReason, aKbEvent: string;
   const aDedupKey: string = ''; const aDedupTtlSeconds: integer = 0);
 
