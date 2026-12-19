@@ -39,12 +39,17 @@ import { Link, useNavigate } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import type { SystemStatus, IssuesSummary } from '../api/client';
 import { commitsBehind, gitlabCommitsQuery, parseRunningCommit } from '../api/gitlabClient';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { DashCard } from '../components/DashCard';
 import { PageHeader } from '../components/PageHeader';
 import { useTheme } from '../context/ThemeContext';
 import { MetricHistory } from '../components/MetricHistory';
 import { RouteActivity } from '../components/RouteActivity';
+import { LiveNumber } from '../components/motion/LiveNumber';
+import { CountUp } from './_dashboard/CountUp';
+import { SiteActivityStrip } from './_dashboard/SiteActivityStrip';
+import type { CountUpIntro } from './_dashboard/countUp';
+import { fetchSites } from './_sites/fetchSites';
 import '../components/palette.css';
 import './Dashboard.css';
 
@@ -113,6 +118,17 @@ export function Dashboard() {
   const [selectedPazoId, setSelectedPazoId] = useState<number | null>(null);
   const [modalOpened, setModalOpened] = useState(false);
   const [statusHistory, setStatusHistory] = useState<StatusSample[]>([]);
+  // Start of this visit's count-up; later polls show their values directly.
+  const [intro] = useState<CountUpIntro>(() => ({ startedAt: performance.now(), begins: new Map() }));
+  const { data: sites } = useQuery({
+    queryKey: ['sites'],
+    queryFn: fetchSites,
+    refetchInterval: live ? 30000 : false,
+    refetchOnWindowFocus: false,
+  });
+  const stripSites = useMemo(() => (sites ?? [])
+    .filter((site) => site.name.toLowerCase() !== 'slftp')
+    .sort((a, b) => a.name.localeCompare(b.name)), [sites]);
   const openRelease = (pazoId: number) => {
     setSelectedPazoId(pazoId);
     setModalOpened(true);
@@ -288,7 +304,7 @@ export function Dashboard() {
   const updatesBehind = commitsBehind(gitlabCommits, parseRunningCommit(stats.Version));
 
   const uptimeStr = formatUptime(stats.Uptime);
-  const metric = (value: string | number, details?: string) => (
+  const metric = (value: ReactNode, details?: string) => (
     <>
       <Text fw="var(--fw-heavy)" className="native-kpi-figure">{value}</Text>
       {details && <Text size="xs" c="dimmed" mt={4}>{details}</Text>}
@@ -372,15 +388,13 @@ export function Dashboard() {
           <DashCard label="Active Sites" icon={IconServer} color="#10b981" isLight={isLight} pulse={stats.SitesUp}
             onClick={() => navigate('/sites')} actionLabel="Open Sites"
             alert={stats.SitesDown > 0 ? { tone: 'warn', label: `${stats.SitesDown} offline` } : undefined}>
-            {metric(`${stats.SitesUp} / ${stats.SitesCount}`, 'Sites online')}
-            {stats.SitesCount > 0 && (
-              <Progress value={100 * stats.SitesUp / stats.SitesCount} size="xs" mt={8} color="teal" aria-label="Sites online" />
-            )}
+            {metric(<><CountUp id="sites" value={stats.SitesUp} intro={intro} delayMs={100} /> / {stats.SitesCount}</>, 'Sites online')}
+            {stripSites.length > 0 && <SiteActivityStrip sites={stripSites} isLight={isLight} intro={intro} />}
           </DashCard>
         </div>
         <div className="animate-card" style={{ animationDelay: '110ms' }}>
           <DashCard label="Task Queue" icon={IconActivity} color="#fab005" isLight={isLight} pulse={stats.ActiveTasks}>
-            {metric(stats.ActiveTasks, `Peak ${stats.QueueSizeMax ?? 0} · Race ${stats.QueueRaceCount ?? 0} · Dir ${stats.QueueDirlistCount ?? 0} · Auto ${stats.QueueAutoCount ?? 0}`)}
+            {metric(<LiveNumber value={stats.ActiveTasks} />, `Peak ${stats.QueueSizeMax ?? 0} · Race ${stats.QueueRaceCount ?? 0} · Dir ${stats.QueueDirlistCount ?? 0} · Auto ${stats.QueueAutoCount ?? 0}`)}
             <MetricHistory label="Task queue" compact maxGapMs={pollMs * 3}
               samples={statusHistory.filter(sample => Number.isFinite(sample.queueSize))
                 .map(({ at, queueSize }) => ({ at, value: queueSize }))}
@@ -395,13 +409,13 @@ export function Dashboard() {
         <div className="animate-card" style={{ animationDelay: '220ms' }}>
           <DashCard label="Issues (24h)" icon={IconAlertTriangle} color="#ec4899" isLight={isLight} pulse={issuesSummary?.Total}
             onClick={() => navigate('/issues')} actionLabel="Open Issues">
-            {metric(issuesSummary?.Total ?? '—', issuesSummary
+            {metric(<LiveNumber value={issuesSummary?.Total} missing="—" />, issuesSummary
               ? `Skip ${issuesSummary.Skip ?? 0} · Missing section ${issuesSummary.MissingSection ?? 0}` : undefined)}
           </DashCard>
         </div>
         <div className="animate-card" style={{ animationDelay: '275ms' }}>
           <DashCard label="Dirlist Rate" icon={IconFolderBolt} color="#8b5cf6" isLight={isLight}>
-            {metric(stats.DirlistPerSecond?.toFixed(1) ?? '—', stats.NewdirDirlistReaddLoadEnabled
+            {metric(<LiveNumber value={stats.DirlistPerSecond} format={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }} missing="—" />, stats.NewdirDirlistReaddLoadEnabled
               ? `Listings per second · Readd ${stats.NewdirDirlistReaddEffective ?? 0} ms`
               : 'Listings per second')}
             <MetricHistory label="Directory listings" compact maxGapMs={pollMs * 3}

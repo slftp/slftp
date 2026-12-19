@@ -13,6 +13,7 @@ import { LiveNumber } from '../components/motion/LiveNumber';
 import { localTransition, rowMotion } from '../components/motion/useFancyMotion';
 import { StatTile } from './_shared/StatTile';
 import { useRowLight } from './_shared/useRowLight';
+import { fetchSites } from './_sites/fetchSites';
 import '../components/palette.css';
 import './_shared/RowLight.css';
 import './_sites/Sites.css';
@@ -118,19 +119,7 @@ export function SitesList() {
   // Fetch Sites
   const { data, isLoading, error } = useQuery({
     queryKey: ['sites'],
-    queryFn: async () => {
-      const res = await apiClient.post('/ApiSitesService/GetSites', { Filter: '' });
-      
-      let responseData = res.data;
-      if (res.data.result && Array.isArray(res.data.result)) {
-        responseData = res.data.result[0];
-      }
-
-      const rawSites = responseData.Sites;
-      const sites: unknown = typeof rawSites === 'string' ? JSON.parse(rawSites) : rawSites;
-      if (!Array.isArray(sites)) throw new Error('Invalid sites response');
-      return sites as Site[];
-    },
+    queryFn: fetchSites,
     refetchInterval: 30000,
     refetchOnWindowFocus: false,
   });
