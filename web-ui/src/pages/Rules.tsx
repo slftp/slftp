@@ -28,6 +28,8 @@ import { useSearchParams } from 'react-router-dom';
 import { notifications } from '@mantine/notifications';
 import { IconCheck, IconCode, IconDeviceFloppy, IconFileText, IconRefresh, IconSearch, IconAlertCircle, IconArrowRight, IconBulb } from '@tabler/icons-react';
 import Editor from '@monaco-editor/react';
+import { THEMES } from '../themes';
+import { useTheme, useIsFlat } from '../context/ThemeContext';
 import type { Monaco } from '@monaco-editor/react';
 import type { editor as MonacoEditor, Position as MonacoPosition } from 'monaco-editor';
 import DOMPurify from 'dompurify';
@@ -35,11 +37,13 @@ import { apiClient } from '../api/client';
 import type { Site } from '../api/client';
 import { RulesExamples } from '../components/RulesExamples';
 
-// ponytail: this repo has no density/style theme switch (unlike the branch this
-// editor was ported from) — fixed "md" sizing and the "modern" (glow/gradient)
-// look are used unconditionally. Reintroduce isClassic/currentDensity if/when
-// this repo grows an equivalent theme setting.
-const EDITOR_FONT = { fontSize: 13.5, lineHeight: 22 };
+// Editor font sizing tied to the global density switch (sm/md/lg), so the rule
+// editor scales together with the rest of the UI (Mantine rem-based controls).
+const EDITOR_FONT: Record<'sm' | 'md' | 'lg', { fontSize: number; lineHeight: number }> = {
+  sm: { fontSize: 12, lineHeight: 19 },
+  md: { fontSize: 13.5, lineHeight: 22 },
+  lg: { fontSize: 16, lineHeight: 26 },
+};
 
 type RuleError = { line: number; message: string };
 type RuleCondition = { name: string; ops: string; description: string; values?: string };
@@ -239,7 +243,14 @@ function buildSlftpTokenizer(condNames: string[], sectionNames: string[] = [], s
 
 export function Rules() {
   const { colorScheme } = useMantineColorScheme();
-  const editorFont = EDITOR_FONT;
+  const { currentDensity, currentTheme } = useTheme();
+  const isFlat = useIsFlat();
+  // Dark and Light are monochrome (grey editor themes); Graphite and Vision
+  // keep the coloured one.
+  const editorTheme = colorScheme !== 'dark' ? 'slftp-theme-light'
+    : currentTheme === THEMES.dark ? 'slftp-theme-mono'
+      : currentTheme === THEMES.vision ? 'slftp-theme-vision' : 'slftp-theme-dark';
+  const editorFont = EDITOR_FONT[currentDensity] || EDITOR_FONT.md;
   const [searchParams, setSearchParams] = useSearchParams();
   const [siteName, setSiteName] = useState<string>('');
   const [rtplContent, setRtplContent] = useState('');
@@ -439,11 +450,12 @@ export function Rules() {
     const commonRules = [
       { token: 'keyword', fontStyle: 'bold' },
       { token: 'type', fontStyle: 'bold' },
-      { token: 'comment', fontStyle: 'italic' },
+      // Flat themes: upright comments.
+      { token: 'comment', ...(isFlat ? {} : { fontStyle: 'italic' }) },
     ];
 
     // Define Dark theme
-    monaco.editor.defineTheme('slftp-theme-dark', {
+    const darkTheme: MonacoEditor.IStandaloneThemeData = {
       base: 'vs-dark',
       inherit: true,
       rules: [
@@ -490,50 +502,115 @@ export function Rules() {
         'editorBracketPairGuide.activeBackground5': '#c678dd40',
         'editorBracketPairGuide.activeBackground6': '#e06c7540',
       }
+    };
+    monaco.editor.defineTheme('slftp-theme-dark', darkTheme);
+
+    // Vision: the same syntax colours on Vision's navy instead of neutral grey.
+    monaco.editor.defineTheme('slftp-theme-vision', {
+      ...darkTheme,
+      colors: {
+        ...darkTheme.colors,
+        'editor.background': '#0c1222',
+        'editor.selectionBackground': '#2c3b6b',
+        'editor.lineHighlightBackground': '#131c33',
+        'editorCursor.foreground': '#818cf8',
+        'editorLineNumber.foreground': '#3b4a70',
+        'editorLineNumber.activeForeground': '#a5b4fc',
+        'editorIndentGuide.background': '#1b2541',
+        'editorIndentGuide.activeBackground': '#2c3b6b',
+      },
     });
 
-    // Define Light theme
+    // Monochrome Dark: the same roles told apart by brightness, weight and
+    // underline instead of hue.
+    monaco.editor.defineTheme('slftp-theme-mono', {
+      base: 'vs-dark',
+      inherit: true,
+      rules: [
+        ...commonRules,
+        { token: 'keyword', foreground: 'eceef2', fontStyle: 'bold' },
+        { token: 'type', foreground: 'ffffff', fontStyle: 'bold' },
+        { token: 'constant', foreground: 'aeb4bf' },
+        { token: 'variable', foreground: 'aeb4bf' },
+        { token: 'site', foreground: 'ffffff', fontStyle: 'bold' },
+        { token: 'list.comma', foreground: '858b96', fontStyle: 'bold' },
+        { token: 'section', foreground: 'd7dbe1', fontStyle: 'bold' },
+        { token: 'comment', foreground: '6b717c' },
+        { token: 'string', foreground: 'c9ced6' },
+        { token: 'regexp', foreground: 'c9ced6', fontStyle: 'underline' },
+        { token: 'number', foreground: 'c9ced6' },
+        { token: 'operator', foreground: 'ffffff', fontStyle: 'bold' },
+        { token: 'delimiter', foreground: '858b96' },
+        { token: 'delimiter.regexp', foreground: 'd7dbe1', fontStyle: 'bold underline' },
+        { token: 'delimiter.regexp.slftp-rules', foreground: 'd7dbe1', fontStyle: 'bold underline' },
+      ],
+      colors: {
+        'editor.background': '#1a1b1e',
+        'editor.selectionBackground': '#3a3e46',
+        'editor.lineHighlightBackground': '#22242a',
+        'editorCursor.foreground': '#eceef2',
+        'editorLineNumber.foreground': '#4a4f58',
+        'editorLineNumber.activeForeground': '#c9ced6',
+        'editorWhitespace.foreground': '#33363c',
+        'editorIndentGuide.background': '#2c2e34',
+        'editorIndentGuide.activeBackground': '#3a3e46',
+        'editorSelectionHighlightBackground': '#eceef21f',
+        'editorBracketHighlightForeground1': '#eceef2',
+        'editorBracketHighlightForeground2': '#aeb4bf',
+        'editorBracketHighlightForeground3': '#858b96',
+        'editorBracketHighlightForeground4': '#eceef2',
+        'editorBracketHighlightForeground5': '#aeb4bf',
+        'editorBracketHighlightForeground6': '#858b96',
+        'editorBracketPairGuide.activeBackground1': '#eceef240',
+        'editorBracketPairGuide.activeBackground2': '#aeb4bf40',
+        'editorBracketPairGuide.activeBackground3': '#858b9640',
+        'editorBracketPairGuide.activeBackground4': '#eceef240',
+        'editorBracketPairGuide.activeBackground5': '#aeb4bf40',
+        'editorBracketPairGuide.activeBackground6': '#858b9640',
+      }
+    });
+
+    // Light is monochrome: the mirror of slftp-theme-mono, towards black.
     monaco.editor.defineTheme('slftp-theme-light', {
       base: 'vs',
       inherit: true,
       rules: [
         ...commonRules,
-        // Harmonized "One Light"-aligned palette (same roles as the dark theme).
-        { token: 'keyword', foreground: 'b25000' },   // if/then/in/notin/not — warm orange
-        { token: 'type', foreground: '0184bc' },      // ALLOW/DROP — cyan
-        { token: 'constant', foreground: '4078f2' },  // default — blue
-        { token: 'variable', foreground: '4078f2' },  // conditions — same blue as default
-        { token: 'site', foreground: '1a7f37', fontStyle: 'bold' },     // sites — vivid green (stands out from olive sections)
-        { token: 'list.comma', foreground: '9a6700', fontStyle: 'bold' }, // list separators — amber (no underline)
-        { token: 'section', foreground: '795e26', fontStyle: 'bold' },   // sections — olive
-        { token: 'comment', foreground: 'a0a1a7' },   // muted grey
-        { token: 'string', foreground: 'a31515' },
-        { token: 'regexp', foreground: 'e45649' },     // regex/list values — red
-        { token: 'number', foreground: '098658' },
-        { token: 'operator', foreground: 'a626a4', fontStyle: 'bold' },  // operators + '*' — purple
-        { token: 'delimiter', foreground: '696c77' },
-        { token: 'delimiter.regexp', foreground: '9a6700', fontStyle: 'bold underline' },
-        { token: 'delimiter.regexp.slftp-rules', foreground: '9a6700', fontStyle: 'bold underline' },
+        { token: 'keyword', foreground: '17181b', fontStyle: 'bold' },
+        { token: 'type', foreground: '000000', fontStyle: 'bold' },
+        { token: 'constant', foreground: '5b616c' },
+        { token: 'variable', foreground: '5b616c' },
+        { token: 'site', foreground: '000000', fontStyle: 'bold' },
+        { token: 'list.comma', foreground: '8e96a2', fontStyle: 'bold' },
+        { token: 'section', foreground: '2b2e34', fontStyle: 'bold' },
+        { token: 'comment', foreground: '9aa0a8' },
+        { token: 'string', foreground: '3a3d44' },
+        { token: 'regexp', foreground: '3a3d44', fontStyle: 'underline' },
+        { token: 'number', foreground: '3a3d44' },
+        { token: 'operator', foreground: '000000', fontStyle: 'bold' },
+        { token: 'delimiter', foreground: '8e96a2' },
+        { token: 'delimiter.regexp', foreground: '2b2e34', fontStyle: 'bold underline' },
+        { token: 'delimiter.regexp.slftp-rules', foreground: '2b2e34', fontStyle: 'bold underline' },
       ],
       colors: {
         'editor.background': '#ffffff',
         'editor.lineHighlightBackground': '#f3f4f6',
-        'editorCursor.foreground': '#4078f2',
+        'editorCursor.foreground': '#17181b',
         'editorLineNumber.foreground': '#9d9d9f',
         'editorLineNumber.activeForeground': '#383a42',
         'editorIndentGuide.activeBackground': '#c2c2c3',
-        'editorBracketHighlightForeground1': '#b25000',
-        'editorBracketHighlightForeground2': '#0184bc',
-        'editorBracketHighlightForeground3': '#4078f2',
-        'editorBracketHighlightForeground4': '#50a14f',
-        'editorBracketHighlightForeground5': '#a626a4',
-        'editorBracketHighlightForeground6': '#e45649',
-        'editorBracketPairGuide.activeBackground1': '#b2500040',
-        'editorBracketPairGuide.activeBackground2': '#0184bc40',
-        'editorBracketPairGuide.activeBackground3': '#4078f240',
-        'editorBracketPairGuide.activeBackground4': '#50a14f40',
-        'editorBracketPairGuide.activeBackground5': '#a626a440',
-        'editorBracketPairGuide.activeBackground6': '#e4564940',
+        'editorBracketHighlightForeground1': '#17181b',
+        'editorBracketHighlightForeground2': '#5b616c',
+        'editorBracketHighlightForeground3': '#8e96a2',
+        'editorBracketHighlightForeground4': '#17181b',
+        'editorBracketHighlightForeground5': '#5b616c',
+        'editorBracketHighlightForeground6': '#8e96a2',
+        'editorBracketPairGuide.activeBackground1': '#17181b40',
+        'editorBracketPairGuide.activeBackground2': '#5b616c40',
+        'editorBracketPairGuide.activeBackground3': '#8e96a240',
+        'editorBracketPairGuide.activeBackground4': '#17181b40',
+        'editorBracketPairGuide.activeBackground5': '#5b616c40',
+        'editorBracketPairGuide.activeBackground6': '#8e96a240',
       }
     });
 
@@ -1157,21 +1234,26 @@ export function Rules() {
   const editorPanel = (
     <div
       style={{
-        border: '1px solid color-mix(in srgb, var(--mantine-primary-color-filled) 60%, var(--mantine-color-default-border))',
+        border: isFlat
+          ? '1px solid var(--border)'
+          : '1px solid color-mix(in srgb, var(--mantine-primary-color-filled) 60%, var(--mantine-color-default-border))',
         borderRadius: 'var(--mantine-radius-md)',
         overflow: 'hidden',
         height: 'calc(100vh - 300px)',
         minHeight: '500px',
         background: colorScheme === 'dark' ? '#1a1b1e' : '#ffffff',
         transition: 'box-shadow 150ms ease, border-color 150ms ease',
-        // soft accent glow around the editor (matches the cbftp / Stats glass-card look)
-        boxShadow: '0 0 0 1px color-mix(in srgb, var(--mantine-primary-color-filled) 40%, transparent), 0 0 22px color-mix(in srgb, var(--mantine-primary-color-filled) 45%, transparent)',
+        // Vision: soft accent glow around the editor (matches the cbftp /
+        // Stats glass-card look); the flat themes: a hairline only.
+        boxShadow: isFlat
+          ? 'none'
+          : '0 0 0 1px color-mix(in srgb, var(--mantine-primary-color-filled) 40%, transparent), 0 0 22px color-mix(in srgb, var(--mantine-primary-color-filled) 45%, transparent)',
       }}
     >
       <Editor
         height="100%"
         language="slftp-rules"
-        theme={colorScheme === 'dark' ? 'slftp-theme-dark' : 'slftp-theme-light'}
+        theme={editorTheme}
         value={rtplContent}
         onChange={(value) => setRtplContent(value || '')}
         beforeMount={handleEditorWillMount}
@@ -1184,7 +1266,7 @@ export function Rules() {
           // back gracefully) for a calmer, more polished editor surface.
           fontSize: editorFont.fontSize,
           lineHeight: editorFont.lineHeight,
-          letterSpacing: 0.3,
+          letterSpacing: isFlat ? 0 : 0.3,
           fontLigatures: true,
           fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
           padding: { top: 14, bottom: 14 },
@@ -1233,7 +1315,7 @@ export function Rules() {
           <Editor
             height="100%"
             language="plaintext"
-            theme={colorScheme === 'dark' ? 'slftp-theme-dark' : 'slftp-theme-light'}
+            theme={editorTheme}
             value={siteRulesSnapshotContent}
             beforeMount={(monaco) => {
               // the main editor (default tab) normally registers the language and
@@ -1286,9 +1368,9 @@ export function Rules() {
             <ThemeIcon
               size={40}
               radius="md"
-              variant="gradient"
+              variant={isFlat ? 'light' : 'gradient'}
               gradient={{ from: 'blue', to: 'cyan', deg: 135 }}
-              className="glow-primary"
+              className={isFlat ? undefined : 'glow-primary'}
             >
               <IconRefresh size={22} />
             </ThemeIcon>
@@ -1319,13 +1401,13 @@ export function Rules() {
             <ThemeIcon
               size={38}
               radius="md"
-              variant="gradient"
+              variant={isFlat ? 'light' : 'gradient'}
               gradient={{ from: 'blue', to: 'cyan', deg: 135 }}
-              className="glow-primary"
+              className={isFlat ? undefined : 'glow-primary'}
             >
               <IconCode size={22} />
             </ThemeIcon>
-            <Title order={3} className="gradient-text">Rules Editor</Title>
+            <Title order={3} className={isFlat ? undefined : 'gradient-text'}>Rules Editor</Title>
           </Group>
 
           <Group>
