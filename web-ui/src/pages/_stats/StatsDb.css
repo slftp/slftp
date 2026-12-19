@@ -1,0 +1,82 @@
+/* Stats DB page. Plain classes with the sd- prefix; colours come from the theme
+   variables, so the themes need no special cases except the pointer light,
+   which is Vision only. */
+
+/* --- Site chip ---------------------------------------------------------- */
+.sd-chip { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; }
+.sd-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.sd-chip-name {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 0.84375rem; font-weight: var(--fw-bold); letter-spacing: 0.02em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+
+/* Site button and its "Details" cue: statsShared.css (shared with Stats Live). */
+
+/* --- Detail metrics ----------------------------------------------------- */
+.sd-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; margin-top: 0.75rem; }
+.sd-metric {
+  padding: 0.6rem 0.75rem; border-radius: var(--mantine-radius-md);
+  background: var(--bg-card-secondary); border: 1px solid var(--border);
+}
+.sd-metric-label {
+  display: flex; align-items: center; gap: 6px; font-size: 0.6875rem; font-weight: var(--fw-bold);
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--mantine-color-dimmed);
+}
+.sd-metric-value { font-family: var(--mantine-font-family-monospace); font-size: 1.25rem; font-weight: var(--fw-heavy); line-height: 1.2; margin-top: 2px; }
+.sd-metric-sub { font-size: 0.6875rem; color: var(--mantine-color-dimmed); margin-top: 2px; display: flex; flex-wrap: wrap; gap: 0 0.6rem; }
+.sd-metric-sub b { font-family: var(--mantine-font-family-monospace); font-weight: var(--fw-bold); }
+
+/* --- Flow and peer rows (grid, stacks on phones) ------------------------ */
+.sd-head, .sd-flow-row, .sd-peer-row { display: grid; align-items: center; column-gap: 1rem; padding: 7px 4px; }
+.sd-head { padding-top: 0; padding-bottom: 6px; border-bottom: 1px solid var(--glass-border); }
+.sd-hr { display: flex; justify-content: flex-end; }
+.sd-num { font-family: var(--mantine-font-family-monospace); font-size: 0.875rem; font-weight: var(--fw-bold); text-align: right; white-space: nowrap; }
+.sd-dim { color: var(--mantine-color-dimmed); }
+.sd-route { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
+
+.sd-flow-row, .sd-head-flow { grid-template-columns: minmax(220px, 340px) minmax(60px, 1fr) 44px 92px 96px 76px; }
+.sd-peer-row, .sd-head-peer { grid-template-columns: minmax(110px, 160px) 92px minmax(80px, 1fr) 92px 100px; }
+.sd-flow-bar { height: 8px; border-radius: 4px; background: var(--nav-hover-bg); overflow: hidden; }
+.sd-flow-bar > i { display: block; height: 100%; border-radius: 4px; }
+.sd-diverge { display: flex; align-items: center; }
+.sd-diverge > div { flex: 1; display: flex; height: 9px; background: var(--nav-hover-bg); overflow: hidden; }
+.sd-diverge > div:first-child { justify-content: flex-end; border-radius: 5px 0 0 5px; }
+.sd-diverge > div:last-child { border-radius: 0 5px 5px 0; }
+.sd-diverge > span { width: 2px; height: 15px; background: var(--glass-border); flex-shrink: 0; }
+.sd-diverge i { display: block; height: 100%; }
+.sd-net { display: flex; align-items: center; justify-content: flex-end; gap: 3px; }
+
+@media (min-width: 48em) and (max-width: 63.99em) {
+  .sd-flow-row, .sd-head-flow { grid-template-columns: minmax(160px, 220px) minmax(40px, 1fr) 90px 92px 70px; }
+  .sd-share { display: none; }
+}
+
+@media (max-width: 47.99em) {
+  .sd-flow-row {
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-areas: 'route route route' 'bar bar share' 'bytes speed files';
+    row-gap: 6px; padding: 10px 4px; border-bottom: 1px solid color-mix(in srgb, var(--glass-border) 60%, transparent);
+  }
+  .sd-flow-row .sd-route { grid-area: route; }
+  .sd-flow-row .sd-flow-bar { grid-area: bar; }
+  .sd-flow-row .sd-share { grid-area: share; text-align: right; }
+  .sd-flow-row .sd-bytes { grid-area: bytes; text-align: left; }
+  .sd-flow-row .sd-speed { grid-area: speed; text-align: center; }
+  .sd-flow-row .sd-files { grid-area: files; text-align: right; }
+
+  .sd-peer-row {
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas: 'peer net' 'bar bar' 'in out';
+    row-gap: 6px; padding: 10px 4px; border-bottom: 1px solid color-mix(in srgb, var(--glass-border) 60%, transparent);
+  }
+  .sd-peer-row .sd-peer { grid-area: peer; min-width: 0; }
+  .sd-peer-row .sd-net { grid-area: net; }
+  .sd-peer-row .sd-diverge { grid-area: bar; }
+  .sd-peer-row .sd-in { grid-area: in; text-align: left; }
+  .sd-peer-row .sd-out { grid-area: out; text-align: right; }
+
+  .sd-head { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+  .sd-head .sd-h-skip { display: none; }
+}

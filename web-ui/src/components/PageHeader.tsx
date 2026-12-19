@@ -10,10 +10,12 @@ import classes from './PageHeader.module.css';
 // flat themes stay plain). The header is static, so it needs no reduced-motion
 // handling. Dark and Light are neutral (muted chip and label); Graphite and
 // Vision use the tab colour.
-export function PageHeader({ tab, title, subtitle, actions }: {
+export function PageHeader({ tab, title, subtitle, titleAddon, actions }: {
   tab: WorkspaceTab;
   title: ReactNode;
   subtitle?: ReactNode;
+  // Small inline extras next to the title (info badges, counters).
+  titleAddon?: ReactNode;
   // Controls on the right; they wrap below the title on narrow screens.
   actions?: ReactNode;
 }) {
@@ -39,6 +41,7 @@ export function PageHeader({ tab, title, subtitle, actions }: {
           <div className={classes.text}>
             <Group gap="sm" align="center" wrap="wrap" style={{ rowGap: 2 }}>
               <Title order={1} className={classes.title}>{title}</Title>
+              {titleAddon}
             </Group>
             {subtitle && <Text component="div" size="xs" c="dimmed" className={classes.subtitle}>{subtitle}</Text>}
           </div>

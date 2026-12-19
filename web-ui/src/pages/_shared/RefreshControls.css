@@ -1,0 +1,29 @@
+/* Freshness controls in the page header (RefreshControls). */
+.rf-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.rf-auto .mantine-Switch-label { padding-inline-start: 0.5rem; }
+.rf-auto-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--mantine-font-size-sm);
+  white-space: nowrap;
+}
+.rf-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success, #10b981);
+}
+@keyframes rf-ping {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success, #10b981) 60%, transparent); }
+  80%, 100% { box-shadow: 0 0 0 6px transparent; }
+}
+body[data-fx='rich'] .rf-dot { animation: rf-ping 1.6s ease-out infinite; animation-play-state: var(--loop-state, running); }
+@media (prefers-reduced-motion: reduce) {
+  body[data-fx='rich'] .rf-dot { animation: none; }
+}

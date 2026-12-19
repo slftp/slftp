@@ -1,0 +1,38 @@
+/* KPI tiles (StatTile), Vision only: like the Dashboard tiles, a soft light in
+   the tile colour follows the mouse across the surface (::before) and lights
+   the nearby edge (::after, masked to a 1 px ring). Shown on hover, and at
+   rest near the top when a tile that is a button has keyboard focus. The
+   position comes as --spot-x/--spot-y from StatTile, without re-rendering.
+   The flat themes and reduced motion stay plain. */
+body[data-fx='rich'] .stat-tile::before,
+body[data-fx='rich'] .stat-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+body[data-fx='rich'] .stat-tile::before {
+  background: radial-gradient(circle 12rem at var(--spot-x, 50%) var(--spot-y, 20%), color-mix(in srgb, var(--tile-color) 14%, transparent), transparent 72%);
+}
+body[data-fx='rich'] .stat-tile::after {
+  padding: 1px;
+  background: radial-gradient(circle 8rem at var(--spot-x, 50%) var(--spot-y, 20%), color-mix(in srgb, color-mix(in srgb, var(--tile-color) 55%, #ffffff) 42%, transparent), transparent 70%);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+body[data-fx='rich'] .stat-tile:hover::before,
+body[data-fx='rich'] .stat-tile:hover::after,
+body[data-fx='rich'] :focus-visible > .stat-tile::before,
+body[data-fx='rich'] :focus-visible > .stat-tile::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-fx='rich'] .stat-tile::before,
+  body[data-fx='rich'] .stat-tile::after {
+    display: none;
+  }
+}

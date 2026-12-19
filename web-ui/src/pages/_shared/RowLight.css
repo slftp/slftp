@@ -1,0 +1,45 @@
+/* Table rows with a pointer-following light (Vision) and a summary row. Used by
+   Stats DB and Stats Live; the handlers are in useRowLight.ts and only write
+   paint-only CSS variables. The light sits inside the cells, so table columns,
+   row heights and the scroll range stay fixed. */
+.rl-row > td { transition: background-color 0.18s ease; }
+.rl-row:focus-within > td { background-color: var(--bg-card-secondary); }
+
+.rl-total-row > td {
+  padding-block: calc(var(--table-vertical-spacing, 0.5rem) + 0.15rem);
+  border-top: 1px solid color-mix(in srgb, var(--primary-light) 35%, var(--border));
+  background-color: color-mix(in srgb, var(--primary-light) 7%, var(--bg-card-secondary));
+}
+
+/* Pointer light (Vision): a quiet band of light behind the row, without a
+   frame, a pop-in or a shadow, so reading down a long table does not flicker;
+   a soft light follows the pointer along it. It sits inside the cells, so
+   table columns, row heights and the scroll range stay fixed. */
+body[data-fx='rich'] .rl-row > td { position: relative; isolation: isolate; }
+body[data-fx='rich'] .rl-row > td::before {
+  content: ''; position: absolute; inset: 0.2rem 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(ellipse 14rem 3.5rem at calc(var(--stats-focus-x, 35%) - var(--stats-cell-offset, 0px)) 50%,
+      color-mix(in srgb, var(--primary-light) var(--stats-focus-strength, 14%), transparent), transparent 80%),
+    color-mix(in srgb, var(--primary-light) 8%, var(--bg-card-secondary));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-primary) 7%, transparent);
+  opacity: 0; transition: opacity 0.18s ease;
+}
+body[data-fx='rich'] .rl-row > td:first-child::before {
+  left: 0.25rem;
+  border-radius: 0.55rem 0 0 0.55rem;
+}
+body[data-fx='rich'] .rl-row > td:last-child::before {
+  right: 0.25rem;
+  border-radius: 0 0.55rem 0.55rem 0;
+}
+body[data-fx='rich'] .rl-row:focus-within > td { background-color: transparent; }
+body[data-fx='rich'] .rl-row:focus-within > td::before { opacity: 1; }
+@media (hover: hover) {
+  .rl-row:hover > td { background-color: var(--bg-card-secondary); }
+  body[data-fx='rich'] .rl-row:hover > td { background-color: transparent; }
+  body[data-fx='rich'] .rl-row:hover > td::before { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rl-row > td, body[data-fx='rich'] .rl-row > td::before { --stats-focus-strength: 0%; transition: none; }
+}

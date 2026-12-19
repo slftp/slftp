@@ -1,0 +1,59 @@
+/* Pieces of the stats pages (Stats DB, Stats Live): bars, controls bar, table
+   helpers, site cards and the loading placeholder. */
+/* --- Bars --------------------------------------------------------------- */
+.sd-bar { height: 6px; border-radius: 3px; background: var(--nav-hover-bg); overflow: hidden; flex-shrink: 0; }
+.sd-bar > i { display: block; height: 100%; border-radius: 3px; }
+.sd-balance { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--nav-hover-bg); }
+.sd-balance > i { display: block; height: 100%; }
+.sd-balance > i + i { margin-left: 2px; }
+
+/* --- Controls ----------------------------------------------------------- */
+.sd-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; }
+.sd-controls-site { flex: 1 1 220px; max-width: 320px; min-width: 0; }
+@media (max-width: 47.99em) {
+  .sd-controls-site { max-width: none; flex-basis: 100%; }
+  .sd-controls-period { flex: 1 1 100%; }
+}
+
+/* --- Content while the next period loads -------------------------------- */
+.sd-content { transition: opacity 0.2s ease; }
+.sd-content[data-busy='true'] { opacity: 0.55; pointer-events: none; }
+
+/* --- Overview table ----------------------------------------------------- */
+.sd-table th, .sd-table td { white-space: nowrap; }
+.sd-table td { vertical-align: middle; }
+.sd-cell { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; line-height: 1.25; }
+.sd-cell-sub { font-size: 0.6875rem; color: var(--mantine-color-dimmed); font-family: var(--mantine-font-family-monospace); }
+.sd-cell-top { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+@media (max-width: 79.99em) { .sd-hide-md { display: none; } }
+
+/* --- Site cards (phone) ------------------------------------------------- */
+/* Cards flow into as many columns as fit. */
+.sd-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0.75rem; padding: 0 0.75rem 0.75rem; }
+.sd-card { cursor: pointer; transition: border-color 0.18s ease; }
+.sd-card:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 2px; }
+.sd-card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1rem; }
+.sd-card-grid > div:last-child { text-align: right; }
+
+
+/* --- Loading placeholder ------------------------------------------------ */
+.sd-skel-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--mantine-spacing-sm); }
+.sd-skel { border-radius: var(--mantine-radius-md); background: var(--nav-hover-bg); border: 1px solid var(--border); animation: sd-pulse 1.4s ease-in-out infinite; }
+@keyframes sd-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .sd-skel { animation: none; } }
+
+/* --- Site name that opens more detail, with a cue on hover --------------- */
+.sd-site-btn {
+  display: inline-flex; align-items: center; gap: 0.65rem; min-height: 1.5rem;
+  padding: 0.1rem 0.25rem; border-radius: 0.35rem; color: var(--text-primary); white-space: nowrap;
+}
+.sd-cue {
+  display: inline-flex; align-items: center; gap: 0.2rem; color: var(--text-secondary);
+  font-size: var(--mantine-font-size-xs); font-weight: 600; opacity: 0; transition: opacity 0.18s ease;
+}
+@media (hover: none), (max-width: 79.99em) { .sd-cue { display: none; } }
+
+.sd-row:focus-within .sd-cue { opacity: 1; }
+@media (hover: hover) { .sd-row:hover .sd-cue { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sd-cue { transition: none; } }
+.sd-site-btn:hover { text-decoration: none; }

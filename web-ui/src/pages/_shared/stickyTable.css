@@ -1,0 +1,20 @@
+/* Sticky table heads (Table stickyHeader). Sticky needs no scroll container
+   between the table and the viewport, but Mantine's Card (overflow: hidden)
+   and the ScrollArea / overflow-x wrappers made one, so the heads never
+   stuck. These wrappers clip instead: rounded corners stay, no scroll
+   container. The tables only render at widths where they fit. */
+.cb-sticky-card,
+.cb-sticky-wrap {
+  overflow: clip;
+}
+
+/* The head stops below the app header and covers the rows under it. */
+.cb-sticky-card thead[data-sticky] th,
+.cb-sticky-wrap thead[data-sticky] th {
+  background-color: var(--bg-card);
+}
+
+:where(body[data-fx="rich"]) .cb-sticky-card thead[data-sticky] th,
+:where(body[data-fx="rich"]) .cb-sticky-wrap thead[data-sticky] th {
+  backdrop-filter: blur(12px);
+}
