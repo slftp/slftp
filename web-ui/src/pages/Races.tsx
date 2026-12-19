@@ -280,7 +280,9 @@ function RaceDetails({ release, autoRefresh }: { release: string; autoRefresh: b
   const [destination, setDestination] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [debouncedSearch] = useDebouncedValue(search.trim(), 250);
-  const sections = params.get('sections') ?? '';
+  const linkedSections = params.get('sections') ?? '';
+  const [onlyLinkedSections, setOnlyLinkedSections] = useState(true);
+  const sections = onlyLinkedSections ? linkedSections : '';
   const transfers = useQuery({
     queryKey: ['race-details', release, sections, debouncedSearch, destination, page],
     enabled: debouncedSearch === search.trim(),
@@ -313,6 +315,10 @@ function RaceDetails({ release, autoRefresh }: { release: string; autoRefresh: b
             label: `${site.Site} · ${formatBytes(site.SumSizeBytes)} · ${site.TransferCount.toLocaleString()} transfers`,
           }))}
           onChange={(value) => { setDestination(value); setPage(1); }} style={{ flex: '1 1 260px' }} />
+        {linkedSections && (
+          <Switch mb="xs" label={`Only ${linkedSections.split(',').join(', ')}`} checked={onlyLinkedSections}
+            onChange={(event) => { setOnlyLinkedSections(event.currentTarget.checked); setDestination(null); setPage(1); }} />
+        )}
       </Group>
       <Card withBorder radius="md" p={0}>
         <QueryStatus loading={transfers.isLoading || transfers.isPlaceholderData || debouncedSearch !== search.trim()} error={transfers.error}

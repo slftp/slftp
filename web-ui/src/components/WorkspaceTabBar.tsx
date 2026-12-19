@@ -188,9 +188,8 @@ export function WorkspaceTabBar({ tabs, activeTab, onChange }: {
             list: {
               position: 'relative',
               zIndex: 1,
-              // Layout (one scrolling row or an even grid) lives in Cbftp.css.
-              // HIER WURDE DER FIX ANGEWANDT: Das Padding liegt jetzt IN der ScrollArea.
-              // Dadurch hat der Schatten genug "Auslauf" und wird nicht hart abgeschnitten.
+              // Layout (one scrolling row or an even grid) lives in WorkspaceTabBar.css.
+              // The padding sits inside the scroll area so the tab shadow is not clipped.
               padding: isMobile ? '0.55rem 0.85rem' : '0.4rem 0.8rem',
             },
             tab: {

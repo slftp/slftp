@@ -107,6 +107,25 @@ async function fetchAllRoutes(sites: Site[]) {
   return new Map(entries);
 }
 
+// For the views: one site that cannot be read must not hide the routes of all others.
+// The export stays all-or-nothing through fetchAllRoutes.
+async function fetchRouteOverview(sites: Site[]) {
+  const results = await Promise.allSettled(sites.map(({ name }) => getSiteRoutes(name)));
+  const routes = new Map<string, RouteEntry[]>();
+  const failed = new Set<string>();
+  let firstError: unknown;
+  results.forEach((result, index) => {
+    if (result.status === 'fulfilled') {
+      routes.set(sites[index].name, result.value);
+    } else {
+      failed.add(sites[index].name);
+      firstError ??= result.reason;
+    }
+  });
+  if (failed.size && !routes.size) throw firstError;
+  return { routes, failed };
+}
+
 function RouteChip({
   label,
   speed,
@@ -388,11 +407,19 @@ export function Routes() {
     }
   };
 
-  const { data: allRoutesMap, isLoading: allRoutesLoading, isError: allRoutesError, refetch: refreshAllRoutes } = useQuery({
+  const { data: allRoutes, isLoading: allRoutesLoading, isError: allRoutesError, refetch: refreshAllRoutes } = useQuery({
     queryKey: ['all-routes', sites?.map((site) => site.name)],
-    queryFn: () => fetchAllRoutes(sites ?? []),
+    queryFn: () => fetchRouteOverview(sites ?? []),
     enabled: !!sites && (viewMode === 'matrix' || (routeDirection === 'incoming' && viewMode === 'sites')),
   });
+  const allRoutesMap = allRoutes?.routes;
+  const failedSources = allRoutes?.failed;
+  const failedSourcesAlert = !!failedSources?.size && (
+    <Alert color="orange">
+      Could not read the routes of {[...failedSources].join(', ')}. They are missing here.{' '}
+      <Button size="compact-xs" variant="light" onClick={() => void refreshAllRoutes()}>Retry</Button>
+    </Alert>
+  );
 
   const bulkChanges = new Map<string, RouteChange>();
   if (bulkSpeed !== '' && Number.isInteger(bulkSpeed) && bulkSpeed >= 1 && bulkSpeed <= 9 && !(bulkAffilOnly && bulkNoAffil)) {
@@ -640,8 +667,9 @@ export function Routes() {
               <Button size="compact-xs" variant="light" onClick={() => void refreshAllRoutes()}>Retry</Button>
             </Alert>
           )}
+          {failedSourcesAlert}
           {allRoutesLoading && <Center h={160}><Loader /></Center>}
-          {allRoutesMap && <NativeRouteGrid siteNames={siteOptions} routes={allRoutesMap} onSelect={selectRoute} disabled={writer.writing} />}
+          {allRoutesMap && <NativeRouteGrid siteNames={siteOptions} routes={allRoutesMap} unavailableSources={failedSources} onSelect={selectRoute} disabled={writer.writing} />}
         </Stack>
       )}
 
@@ -729,6 +757,7 @@ export function Routes() {
                 🎯 Drag sites from palette to rows to create routes • {routeDirection === 'outgoing' ? 'Click pencil to edit speed/locked/affil flags' : 'Click pencil to edit incoming route flags'} • Click × to delete
               </Text>
 
+              {routeDirection === 'incoming' && failedSourcesAlert}
               {routeDirection === 'incoming' && allRoutesError && (
                 <Alert color="orange">Could not refresh all routes. {allRoutesMap ? 'Showing the last complete route list. ' : ''}
                   <Button size="compact-xs" variant="light" onClick={() => void refreshAllRoutes()}>Retry</Button>
