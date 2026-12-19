@@ -1,28 +1,8 @@
-import {
-  ActionIcon,
-  Alert,
-  Button,
-  Center,
-  Container,
-  Group,
-  Loader,
-  NumberInput,
-  Select,
-  Stack,
-  Switch,
-  Textarea,
-  TextInput,
-  Tooltip,
-  Title,
-  Paper,
-  SimpleGrid,
-  Divider,
-  Badge,
-  Text,
-  Code
-} from '@mantine/core';
+import { ActionIcon, Alert, Button, Center, Container, Group, Loader, NumberInput, Select, Stack, Switch, Textarea, TextInput, Tooltip, SimpleGrid, Divider, Badge, Text, Code } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconArrowLeft, IconPlus, IconX, IconDeviceFloppy, IconWorld, IconRefresh, IconInfoCircle } from '@tabler/icons-react';
+import { IconArrowLeft, IconPlus, IconX, IconDeviceFloppy, IconWorld, IconRefresh, IconInfoCircle, IconSettings, IconUser, IconClockPlay, IconPlugConnected, IconTool } from '@tabler/icons-react';
+import { PageHeader } from '../components/PageHeader';
+import { DetailSection } from './_sites/DetailSection';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -297,21 +277,18 @@ export function SiteSettings() {
 
   return (
     <Container size="xl">
-      <Group mb="md">
+      <PageHeader tab="sites" title={siteName} actions={(
         <Button variant="subtle" leftSection={<IconArrowLeft size="1rem" />} onClick={() => navigate('/sites')}>
           Back to Sites
         </Button>
-        <Title order={2}>{siteName}</Title>
-      </Group>
+      )} />
 
       <Stack gap="xl">
-        <Paper withBorder p="md" radius="md">
-            <Group justify="space-between" mb="md">
-                <Title order={4}>General Settings</Title>
+        <DetailSection icon={IconSettings} title="General Settings" aside={(
                 <Badge size="lg" color={status === 'UP' ? 'green' : (status === 'DOWN' ? 'red' : 'gray')}>
                     {status || 'UNKNOWN'}
                 </Badge>
-            </Group>
+            )}>
             
             <Stack gap="lg">
                 <div>
@@ -569,19 +546,15 @@ export function SiteSettings() {
                     />
                 </div>
             </Stack>
-        </Paper>
+        </DetailSection>
 
-        <Paper withBorder p="md" radius="md">
-            <Group justify="space-between" mb="md" align="center">
-                <Group>
-                    <Title order={4}>SITE USER</Title>
+        <DetailSection icon={IconUser} tone="info" title="Site User" aside={(
+                <Group gap="sm" align="center">
                     {siteUserInfo && (
                         <Badge color={siteUserInfo.Ok ? 'green' : 'red'}>
                             {siteUserInfo.Ok ? 'OK' : 'ERROR'}
                         </Badge>
                     )}
-                </Group>
-                <Group gap="sm" align="center">
                     <Text size="sm" c="dimmed">
                         User: {siteInfo?.Username || '-'}
                     </Text>
@@ -594,7 +567,7 @@ export function SiteSettings() {
                         Refresh
                     </Button>
                 </Group>
-            </Group>
+            )}>
             {siteUserInfo ? (
                 <Stack gap="xs">
                     {siteUserInfo.Message && siteUserInfo.Ok === false && (
@@ -624,10 +597,9 @@ export function SiteSettings() {
                     Loading SITE USER output...
                 </Text>
             )}
-        </Paper>
+        </DetailSection>
 
-        <Paper withBorder p="md" radius="md">
-            <Title order={4} mb="md">Automation (Intervals in seconds)</Title>            <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
+        <DetailSection icon={IconClockPlay} tone="success" title="Automation (Intervals in seconds)">            <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
                 <NumberInput 
                     label="Auto BNC Test" 
                     value={autoBncTest} 
@@ -659,10 +631,9 @@ export function SiteSettings() {
                     onChange={(v) => setAutoRulesInterval(v === '' ? '' : Number(v))}
                 />
             </SimpleGrid>
-        </Paper>
+        </DetailSection>
 
-        <Paper withBorder p="md" radius="md">
-            <Title order={4} mb="md">BNC Configuration</Title>
+        <DetailSection icon={IconPlugConnected} tone="primary" title="BNC Configuration">
             <Stack>
                 {bncs.map((bnc, index) => (
                   <Group key={index} align="flex-end">
@@ -725,17 +696,16 @@ export function SiteSettings() {
                   Add BNC
                 </Button>
             </Stack>
-        </Paper>
+        </DetailSection>
 
-        <Paper withBorder p="md" radius="md">
-            <Title order={4} mb="md">Maintenance</Title>
+        <DetailSection icon={IconTool} tone="warning" title="Maintenance">
             <Group>
               <Button variant="outline" color="orange" onClick={() => clearQueueMutation.mutate()}>Clear Queue</Button>
               <Button variant="outline" color="red" onClick={() => ghostMutation.mutate()}>Kill Ghosts</Button>
               <Button variant="outline" onClick={() => recalcMutation.mutate()}>Recalc Freeslots</Button>
               <Button variant="outline" onClick={() => rebuildMutation.mutate()}>Rebuild Slots</Button>
             </Group>
-        </Paper>
+        </DetailSection>
 
         <Group justify="flex-end">
             <Button className="floating-save-action" size="lg" leftSection={<IconDeviceFloppy size="1.2rem"/>} loading={saveSettingsMutation.isPending} onClick={() => saveSettingsMutation.mutate()}>
