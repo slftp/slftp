@@ -1,0 +1,182 @@
+/* Races DB (classes ra-*). Value colours are theme tokens: bright on the dark
+   themes, deeper on light so sizes and speeds stay readable on white. */
+body {
+  --ra-size: #22d3ee;
+  --ra-fast: #34d399;
+  --ra-medium: #fbbf24;
+  --ra-slow: #f87171;
+  --ra-amber: #f59e0b;
+}
+body[data-theme='light'] {
+  --ra-size: #0e7490;
+  --ra-fast: #047857;
+  --ra-medium: #b45309;
+  --ra-slow: #b91c1c;
+  --ra-amber: #b45309;
+}
+/* Monochrome Dark: brightness means attention, so slow is white and fast
+   a calm grey. */
+body[data-mono] {
+  --ra-size: #eceef2;
+  --ra-fast: #8c929d;
+  --ra-medium: #c9ced6;
+  --ra-slow: #ffffff;
+  --ra-amber: #c9ced6;
+}
+body[data-mono][data-theme='light'] {
+  --ra-size: #17181b;
+  --ra-fast: #8a8f98;
+  --ra-medium: #4b5058;
+  --ra-slow: #000000;
+  --ra-amber: #4b5058;
+}
+
+/* --- Values and bars ----------------------------------------------------- */
+.ra-num { font-family: var(--mantine-font-family-monospace); font-size: 0.8125rem; font-weight: var(--fw-bold); white-space: nowrap; }
+.ra-num[data-tone='size'] { color: var(--ra-size); }
+.ra-num[data-tone='fast'] { color: var(--ra-fast); }
+.ra-num[data-tone='medium'] { color: var(--ra-medium); }
+.ra-num[data-tone='slow'] { color: var(--ra-slow); }
+.ra-dim { color: var(--mantine-color-dimmed); font-weight: 500; }
+.ra-metric { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.ra-metric > .ra-num { min-width: 4.5rem; }
+.ra-bar { display: inline-block; width: 48px; height: 6px; border-radius: 3px; background: var(--nav-hover-bg); overflow: hidden; flex-shrink: 0; }
+.ra-bar > i { display: block; height: 100%; border-radius: 3px; background: var(--race-release-gradient); }
+.ra-bar > i[data-tone='size'] { background: var(--ra-size); }
+.ra-bar > i[data-tone='fast'] { background: var(--ra-fast); }
+.ra-bar > i[data-tone='medium'] { background: var(--ra-medium); }
+.ra-bar > i[data-tone='slow'] { background: var(--ra-slow); }
+.ra-time { font-size: 0.8125rem; white-space: nowrap; color: var(--text-secondary); }
+
+/* --- Section badge and site chip ---------------------------------------- */
+.ra-section {
+  display: inline-block; padding: 1px 8px; border-radius: 6px; white-space: nowrap;
+  font-size: 0.6875rem; font-weight: var(--fw-bold); letter-spacing: 0.02em;
+  color: hsl(var(--ra-hue, 210) 70% 66%);
+  background: hsl(var(--ra-hue, 210) 70% 50% / 0.16);
+  border: 1px solid hsl(var(--ra-hue, 210) 70% 50% / 0.42);
+}
+/* Graphite: a lighter tone keeps blue and violet hues at 4.5:1 or more. */
+body[data-theme='minimal'] .ra-section { color: hsl(var(--ra-hue, 210) 75% 74%); }
+body[data-theme='light'] .ra-section { color: hsl(var(--ra-hue, 210) 75% 28%); background: hsl(var(--ra-hue, 210) 70% 45% / 0.1); }
+.ra-section[data-empty] { --ra-hue: 0; text-transform: uppercase; }
+
+.ra-site {
+  display: inline-block; min-width: 4.25rem; padding: 1px 8px; border-radius: 6px; text-align: center; white-space: nowrap;
+  font-family: var(--mantine-font-family-monospace); font-size: 0.6875rem; font-weight: var(--fw-bold); line-height: 1.7;
+  color: var(--ra-c);
+  background: color-mix(in srgb, var(--ra-c) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ra-c) 35%, transparent);
+}
+body[data-theme='light'] .ra-site { color: color-mix(in srgb, var(--ra-c) 62%, #000); }
+.ra-flow { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ra-flow-arrow { color: var(--primary-light); flex-shrink: 0; }
+.ra-lock { flex-shrink: 0; color: var(--ra-slow); }
+.ra-lock[data-ssl] { color: var(--ra-fast); }
+
+/* --- Controls ------------------------------------------------------------- */
+.ra-ctl-search { flex: 1 1 240px; max-width: 360px; min-width: 0; }
+.ra-ctl-period { flex: 0 1 300px; min-width: 240px; }
+.ra-ctl-section { flex: 1 1 200px; max-width: 300px; min-width: 0; }
+.ra-ctl-speed { flex: 0 1 320px; min-width: 260px; }
+.ra-speed-opt { display: inline-flex; align-items: center; gap: 6px; }
+.ra-speed-opt > i { width: 8px; height: 8px; border-radius: 50%; }
+.ra-speed-opt > i[data-tone='fast'] { background: var(--ra-fast); }
+.ra-speed-opt > i[data-tone='medium'] { background: var(--ra-medium); }
+.ra-speed-opt > i[data-tone='slow'] { background: var(--ra-slow); }
+@media (max-width: 47.99em) {
+  .ra-ctl-search, .ra-ctl-period, .ra-ctl-section, .ra-ctl-speed { flex-basis: 100%; max-width: none; min-width: 0; }
+}
+
+/* --- Recent activity -------------------------------------------------------- */
+.ra-idle { color: var(--ra-slow); }
+.ra-groups { display: flex; flex-direction: column; gap: 8px; }
+.ra-groups[data-all] { max-height: 320px; overflow-y: auto; padding-right: 4px; }
+.ra-group {
+  display: grid; align-items: center; gap: 12px;
+  grid-template-columns: minmax(0, 11rem) minmax(2rem, 1fr) 4.5rem 6rem;
+}
+.ra-group-head { padding-bottom: 4px; border-bottom: 1px solid var(--glass-border); }
+.ra-group-head > span { font-size: 0.625rem; font-weight: var(--fw-bold); letter-spacing: 0.05em; text-transform: uppercase; color: var(--mantine-color-dimmed); }
+.ra-group > span:nth-child(3), .ra-group > span:nth-child(4) { text-align: right; }
+.ra-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ra-route-name { font-family: var(--mantine-font-family-monospace); font-size: 0.8125rem; color: var(--race-release-accent); }
+.ra-group-bar { height: 12px; border-radius: 4px; background: var(--nav-hover-bg); overflow: hidden; }
+.ra-group-bar > i { display: block; height: 100%; border-radius: 4px; background: var(--race-release-gradient); }
+@media (max-width: 47.99em) {
+  .ra-group { grid-template-columns: minmax(0, 1fr) 2.5rem 3.5rem 5rem; gap: 8px; }
+  .ra-group-bar { height: 8px; }
+}
+
+/* --- Tables --------------------------------------------------------------- */
+.ra-table { width: 100%; }
+.ra-table th { border-bottom: 1px solid var(--glass-border); white-space: nowrap; }
+.ra-table td { vertical-align: middle; }
+/* Columns take their content width; the marked one gets the rest. */
+.ra-table th, .ra-table td { width: 1%; white-space: nowrap; }
+.ra-table .ra-grow { width: auto; white-space: normal; }
+.ra-ranking th, .ra-ranking td { width: auto; }
+.ra-ranking th { font-size: 0.625rem; font-weight: var(--fw-bold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--mantine-color-dimmed); }
+.ra-col-release { min-width: 16rem; }
+/* Up to 1440 px the micro-bars give way, so the seven columns fit beside the navigation. */
+@media (max-width: 89.99em) {
+  .ra-table .ra-bar { display: none; }
+  .ra-table .ra-metric > .ra-num { min-width: 0; }
+}
+.ra-release-btn {
+  all: unset; cursor: pointer; font-weight: var(--fw-heavy); font-size: 0.875rem; letter-spacing: 0.01em;
+  color: var(--race-release-accent); overflow-wrap: anywhere;
+}
+.ra-release-btn:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 2px; border-radius: 4px; }
+.ra-col-file { min-width: 14rem; }
+.ra-file { font-family: var(--mantine-font-family-monospace); font-size: 0.75rem; word-break: break-all; }
+.ra-pick { all: unset; cursor: pointer; border-radius: 7px; }
+.ra-pick:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 2px; }
+.ra-rank-row[data-active] > td { background: color-mix(in srgb, var(--primary-light) 10%, transparent); }
+@media (max-width: 47.99em) {
+  .ra-hide-sm { display: none; }
+  .ra-ranking .ra-bar { display: none; }
+  .ra-ranking .ra-metric > .ra-num { min-width: 0; }
+  .ra-ranking th, .ra-ranking td { padding-inline: 6px; }
+}
+
+/* --- Cards (phones) --------------------------------------------------------- */
+.ra-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0.6rem; }
+.ra-card { display: flex; flex-direction: column; gap: 8px; }
+.ra-card[role='button'] { cursor: pointer; }
+.ra-card:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 2px; }
+.ra-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.ra-card-name { font-weight: var(--fw-bold); font-size: 0.875rem; color: var(--race-release-accent); overflow-wrap: anywhere; }
+.ra-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ra-card-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.ra-card-stats > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ra-card-label { font-size: 0.625rem; font-weight: var(--fw-bold); letter-spacing: 0.05em; text-transform: uppercase; color: var(--mantine-color-dimmed); }
+
+/* --- Release header ---------------------------------------------------------- */
+.ra-subtitle-release { overflow-wrap: anywhere; color: var(--race-release-accent); }
+.ra-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; font-size: 0.8125rem; color: var(--text-secondary); }
+.ra-hero-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ra-hero-item > b.ra-num { font-size: 0.875rem; color: var(--text-primary); }
+.ra-hero-item > b.ra-num[data-tone='size'] { color: var(--ra-size); }
+.ra-hero-item > b.ra-num[data-tone='fast'] { color: var(--ra-fast); }
+.ra-hero-item > b.ra-num[data-tone='medium'] { color: var(--ra-medium); }
+.ra-hero-item > b.ra-num[data-tone='slow'] { color: var(--ra-slow); }
+.ra-hero-end { margin-left: auto; }
+.ra-ico { flex-shrink: 0; }
+.ra-ico[data-c='green'] { color: var(--ra-fast); }
+.ra-ico[data-c='violet'] { color: #8b5cf6; }
+body[data-mono] .ra-ico[data-c='violet'] { color: var(--text-secondary); }
+.ra-ico[data-c='cyan'] { color: var(--ra-size); }
+.ra-ico[data-c='amber'] { color: var(--ra-amber); }
+@media (max-width: 47.99em) { .ra-hero-end { margin-left: 0; white-space: normal; } }
+
+/* --- Dark and Light: section and site chips, sizes and the route arrow are plain;
+   the speed ratings (fast, medium, slow) keep their colours. */
+body[data-mono] { --ra-size: var(--text-primary); }
+body[data-mono] .ra-section,
+body[data-mono] .ra-site {
+  color: var(--text-secondary);
+  background: var(--bg-card-secondary);
+  border-color: var(--border);
+}
+body[data-mono] .ra-flow-arrow { color: var(--text-muted); }

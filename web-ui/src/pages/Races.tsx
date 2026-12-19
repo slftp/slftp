@@ -1,348 +1,202 @@
-import { PageHeader } from '../components/PageHeader';
-import {
-  Accordion, Alert, Anchor, Badge, Button, Card, Group, Loader, MultiSelect, Select, Stack, Switch, Table, Text,
-  TextInput, Title, UnstyledButton,
-} from '@mantine/core';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Badge, Button, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { IconArrowLeft, IconChevronDown, IconChevronUp, IconRefresh, IconSearch } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { fetchRaceReleases, fetchRaceSections, fetchRaceTransfers, fetchRecentTransfers, type RaceRelease, type RaceTransfer } from './_races/raceApi';
+import { IconDatabase, IconFilterOff, IconInfoCircle } from '@tabler/icons-react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { PageHeader } from '../components/PageHeader';
+import { QueryError } from './_shared/QueryError';
+import { BreakableName } from './_shared/BreakableName';
+import { StatsSkeleton } from './_shared/StatsSkeleton';
+import type { SortDir, SortState } from './_shared/sortA11y';
+import { GLASS_TOOLTIP_STYLES, INFO_TOOLTIP_EVENTS } from '../components/tooltip';
+import { ActivityPanel } from './_races/ActivityPanel';
+import { filterReleases, periodKpis, sortReleases } from './_races/raceAggregate';
+import { ReleaseControls } from './_races/RaceControls';
+import { RaceKpis } from './_races/RaceKpis';
+import { median } from './_races/raceSpeed';
+import { NO_LIST_FILTERS, PERIODS, splitSections, type ListFilters, type RacePeriod } from './_races/raceTypes';
+import { ReleaseList } from './_races/ReleaseList';
+import { ReleaseView } from './_races/ReleaseView';
+import { usePrefetchRelease, useKnownSections, useRecentLines, useReleaseList, useReleaseTransfers } from './_races/useRaceData';
+import { RefreshControls } from './_shared/RefreshControls';
+import '../components/palette.css';
 
-const periods = [
-  { value: 'all', label: 'All history', seconds: 0 },
-  { value: '3h', label: 'Last 3 hours', seconds: 3 * 3600 },
-  { value: '24h', label: 'Last 24 hours', seconds: 24 * 3600 },
-  { value: '7d', label: 'Last 7 days', seconds: 7 * 86400 },
-];
+// The race history. The list shows the releases of a period (search and
+// sections run on the server, so they reach the whole database); a release
+// opens at /races/NAME, which survives reloads and can be shared as a link.
 
-const raceRefreshInterval = 30_000;
-const longNameStyle = { overflowWrap: 'anywhere' } as const;
-
-function formatBytes(bytes: number) {
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-  let value = bytes;
-  let unit = 0;
-  while (Math.abs(value) >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  return `${value.toLocaleString(undefined, { maximumFractionDigits: unit === 0 ? 0 : 2 })} ${units[unit]}`;
+function useNow(intervalMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [intervalMs]);
+  return now;
 }
 
-function formatTime(seconds: number) {
-  return seconds ? new Date(seconds * 1000).toLocaleString() : '—';
-}
-
-function formatSpan(start: number, end: number) {
-  if (!start || !end) return '—';
-  const seconds = Math.max(0, end - start);
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  return [hours && `${hours}h`, minutes && `${minutes}m`, `${seconds % 60}s`].filter(Boolean).join(' ');
-}
-
-function PageControls({ page, hasMore, fetching, onPage }: {
-  page: number; hasMore?: boolean; fetching: boolean; onPage: (page: number) => void;
-}) {
-  if (page === 1 && !hasMore) return null;
-  return (
-    <Group justify="flex-end">
-      <Button size="xs" variant="light" disabled={page === 1 || fetching} onClick={() => onPage(page - 1)}>
-        Previous
-      </Button>
-      <Text size="sm">Page {page}</Text>
-      <Button size="xs" variant="light" disabled={!hasMore || fetching} onClick={() => onPage(page + 1)}>
-        Next
-      </Button>
-    </Group>
-  );
-}
-
-function QueryStatus({ loading, error, empty, emptyLabel, retry }: {
-  loading: boolean; error: Error | null; empty: boolean; emptyLabel: string; retry: () => void;
-}) {
-  if (loading) return <Group justify="center" p="md"><Loader size="sm" aria-label="Loading races" /></Group>;
-  if (error) {
-    return (
-      <Alert color="red" title="Race history could not be loaded">
-        <Group justify="space-between">
-          <Text size="sm">{error.message}</Text>
-          <Button size="xs" variant="light" onClick={retry}>Retry</Button>
-        </Group>
-      </Alert>
-    );
-  }
-  if (empty) return <Text size="sm" c="dimmed" p="md">{emptyLabel}</Text>;
-  return null;
-}
-
-function useTableSort<Row extends object>(initial: keyof Row) {
-  const [sort, setSort] = useState<{ key: keyof Row; descending: boolean }>({ key: initial, descending: true });
-
-  const sortPage = (rows: Row[]) => [...rows].sort((a, b) => {
-    const left = a[sort.key];
-    const right = b[sort.key];
-    const order = typeof left === 'number' && typeof right === 'number'
-      ? left - right : String(left).localeCompare(String(right));
-    return sort.descending ? -order : order;
-  });
-
-  const heading = (key: keyof Row, label: string, right = false) => (
-    <Table.Th ta={right ? 'right' : undefined}
-      aria-sort={sort.key === key ? (sort.descending ? 'descending' : 'ascending') : undefined}>
-      <UnstyledButton onClick={() => setSort({
-        key, descending: sort.key === key ? !sort.descending : typeof key === 'string' && key.endsWith('Unix'),
-      })}>
-        <Group gap={4} justify={right ? 'flex-end' : 'flex-start'} wrap="nowrap">
-          {label}
-          {sort.key === key && (sort.descending ? <IconChevronDown size={12} /> : <IconChevronUp size={12} />)}
-        </Group>
-      </UnstyledButton>
-    </Table.Th>
-  );
-
-  return { sortPage, heading };
-}
-
-function TransferTable({ transfers, releaseHref }: {
-  transfers: RaceTransfer[]; releaseHref?: (release: string) => string;
-}) {
-  const { sortPage, heading } = useTableSort<RaceTransfer>('TsUnix');
-
-  return (
-    <Table.ScrollContainer minWidth={650} maxHeight="65vh">
-      <Table striped highlightOnHover stickyHeader fz="xs" verticalSpacing={5}>
-        <Table.Thead>
-          <Table.Tr>
-            {releaseHref && heading('Release', 'Release')}
-            {heading('TsUnix', 'Recorded')}
-            {heading('SrcSite', 'Source')}
-            {heading('DstSite', 'Destination')}
-            {heading('Section', 'Section')}
-            {heading('FileName', 'File')}
-            {heading('SizeBytes', 'Size', true)}
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {sortPage(transfers).map((transfer) => (
-            <Table.Tr key={transfer.Id}>
-              {releaseHref && (
-                <Table.Td style={longNameStyle}>
-                  <Anchor size="xs" component={Link} to={releaseHref(transfer.Release)}>{transfer.Release}</Anchor>
-                </Table.Td>
-              )}
-              <Table.Td style={{ whiteSpace: 'nowrap' }}>{formatTime(transfer.TsUnix)}</Table.Td>
-              <Table.Td>{transfer.SrcSite || 'Unknown'}</Table.Td>
-              <Table.Td>{transfer.DstSite || 'Unknown'}</Table.Td>
-              <Table.Td>{transfer.Section || '—'}</Table.Td>
-              <Table.Td style={longNameStyle}>{transfer.FileName}</Table.Td>
-              <Table.Td ta="right" style={{ whiteSpace: 'nowrap' }}>{formatBytes(transfer.SizeBytes)}</Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Table.ScrollContainer>
-  );
-}
-
-function RaceHistory({ autoRefresh }: { autoRefresh: boolean }) {
-  const [params, setParams] = useSearchParams();
-  const period = periods.find((option) => option.value === params.get('period')) ?? periods[0];
-  const search = params.get('q') ?? '';
-  const sections = (params.get('sections') ?? '').split(',').filter(Boolean);
-  const sectionsParam = sections.join(',');
-  const page = Math.max(1, Math.min(2147483647, Math.trunc(Number(params.get('page'))) || 1));
-  const [debouncedSearch] = useDebouncedValue(search.trim(), 250);
-  const [activityOpen, setActivityOpen] = useState(false);
-  const { sortPage, heading } = useTableSort<RaceRelease>('LatestTsUnix');
-
-  const updateFilter = (key: string, value: string) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    if (key !== 'page') next.delete('page');
-    setParams(next, { replace: true });
-  };
-
-  const releases = useQuery({
-    queryKey: ['race-releases', period.value, sectionsParam, debouncedSearch, page],
-    enabled: debouncedSearch === search.trim(),
-    queryFn: ({ signal }) => fetchRaceReleases(
-      page, period.seconds, debouncedSearch, sectionsParam, signal,
-    ),
-    refetchInterval: autoRefresh ? raceRefreshInterval : false,
-    refetchOnWindowFocus: false,
-  });
-  const knownSections = useQuery({
-    queryKey: ['race-sections'],
-    queryFn: ({ signal }) => fetchRaceSections(signal),
-    staleTime: 60_000,
-  });
-  const recent = useQuery({
-    queryKey: ['recent-race-transfers'],
-    enabled: activityOpen,
-    queryFn: ({ signal }) => fetchRecentTransfers(signal),
-    refetchInterval: autoRefresh ? raceRefreshInterval : false,
-    refetchOnWindowFocus: false,
-  });
-
-  const releaseItems = releases.data?.items ?? [];
-  const sectionOptions = [...new Set([...sections, ...(knownSections.data ?? []), ...(releases.data?.sections ?? [])])].sort();
-  const suffix = params.size ? `?${params.toString()}` : '';
-  const releaseHref = (release: string) => `/races/${encodeURIComponent(release)}${suffix}`;
-  const refreshing = releases.isFetching || recent.isFetching;
-
-  return (
-    <Stack gap="md">
-      <Group align="end">
-        <Select label="Period" data={periods} value={period.value} onChange={(value) => updateFilter('period', value ?? '')}
-          allowDeselect={false} w={150} />
-        <TextInput label="Search releases" placeholder="Release name" leftSection={<IconSearch size={16} />}
-          value={search} onChange={(event) => updateFilter('q', event.currentTarget.value)}
-          style={{ flex: '1 1 200px' }} />
-        <MultiSelect label="Sections" placeholder={sections.length ? undefined : 'All sections'} searchable clearable
-          data={sectionOptions} value={sections} onChange={(values) => updateFilter('sections', values.join(','))}
-          style={{ flex: '1 1 180px' }} />
-        <Button variant="light" leftSection={<IconRefresh size={16} />} loading={refreshing} onClick={() => {
-          void releases.refetch();
-          if (activityOpen) void recent.refetch();
-        }}>Refresh</Button>
-      </Group>
-
-      <Card withBorder radius="md" p={0}>
-        <QueryStatus loading={releases.isLoading || debouncedSearch !== search.trim()} error={releases.error}
-          empty={!releaseItems.length} emptyLabel="No releases match these filters."
-          retry={() => void releases.refetch()} />
-        {debouncedSearch === search.trim() && releaseItems.length > 0 && (
-          <Table.ScrollContainer minWidth={640} maxHeight="65vh">
-            <Table striped highlightOnHover stickyHeader fz="xs" verticalSpacing={5}>
-              <Table.Thead>
-                <Table.Tr>
-                  {heading('Release', 'Release')}
-                  {heading('Section', 'Section')}
-                  {heading('LatestTsUnix', 'Last recorded')}
-                  {heading('EarliestTsUnix', 'First recorded')}
-                  <Table.Th>Recorded span</Table.Th>
-                  {heading('TransferCount', 'Transfers', true)}
-                  {heading('SumSizeBytes', 'Transferred', true)}
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {sortPage(releaseItems).map((release) => (
-                  <Table.Tr key={release.Release}>
-                    <Table.Td style={longNameStyle}>
-                      <Anchor fw={600} size="xs" component={Link} to={releaseHref(release.Release)}>
-                        {release.Release}
-                      </Anchor>
-                    </Table.Td>
-                    <Table.Td>{release.Section ? (
-                    <Group gap={4} wrap="wrap">
-                      {[...new Set(release.Section.split(','))].sort().map((name) => (
-                        <Badge key={name} variant="light" size="xs">{name}</Badge>
-                      ))}
-                    </Group>
-                  ) : '—'}</Table.Td>
-                    <Table.Td style={{ whiteSpace: 'nowrap' }}>{formatTime(release.LatestTsUnix)}</Table.Td>
-                    <Table.Td style={{ whiteSpace: 'nowrap' }}>{formatTime(release.EarliestTsUnix)}</Table.Td>
-                    <Table.Td style={{ whiteSpace: 'nowrap' }}>{formatSpan(release.EarliestTsUnix, release.LatestTsUnix)}</Table.Td>
-                    <Table.Td ta="right">{release.TransferCount.toLocaleString()}</Table.Td>
-                    <Table.Td ta="right" style={{ whiteSpace: 'nowrap' }}>{formatBytes(release.SumSizeBytes)}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        )}
-      </Card>
-      <PageControls page={page} hasMore={releases.data?.hasMore} fetching={refreshing || debouncedSearch !== search.trim()}
-        onPage={(newPage) => updateFilter('page', newPage === 1 ? '' : String(newPage))} />
-
-      <Accordion variant="contained" value={activityOpen ? 'recent' : null} onChange={(value) => setActivityOpen(value === 'recent')}>
-        <Accordion.Item value="recent">
-          <Accordion.Control>Recent activity</Accordion.Control>
-          <Accordion.Panel>
-            <QueryStatus loading={recent.isLoading} error={recent.error} empty={!recent.data?.items.length}
-              emptyLabel="No recent transfers." retry={() => void recent.refetch()} />
-            {!!recent.data?.items.length && <TransferTable transfers={recent.data.items}
-              releaseHref={(release) => `/races/${encodeURIComponent(release)}`} />}
-          </Accordion.Panel>
-        </Accordion.Item>
-      </Accordion>
-    </Stack>
-  );
-}
-
-function RaceDetails({ release, autoRefresh }: { release: string; autoRefresh: boolean }) {
-  const [params] = useSearchParams();
-  const [search, setSearch] = useState('');
-  const [destination, setDestination] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [debouncedSearch] = useDebouncedValue(search.trim(), 250);
-  const linkedSections = params.get('sections') ?? '';
-  const [onlyLinkedSections, setOnlyLinkedSections] = useState(true);
-  const sections = onlyLinkedSections ? linkedSections : '';
-  const transfers = useQuery({
-    queryKey: ['race-details', release, sections, debouncedSearch, destination, page],
-    enabled: debouncedSearch === search.trim(),
-    queryFn: ({ signal }) => fetchRaceTransfers(release, page, sections, debouncedSearch, destination ?? '', signal),
-    placeholderData: (previous, query) => query?.queryKey[1] === release && query.queryKey[2] === sections && previous
-      ? { ...previous, items: [], hasMore: false }
-      : undefined,
-    refetchInterval: autoRefresh ? raceRefreshInterval : false,
-    refetchOnWindowFocus: false,
-  });
-  const sites = transfers.data?.sites ?? [];
-  const items = transfers.data?.items ?? [];
-
-  return (
-    <Stack gap="md">
-      <Group justify="space-between">
-        <Button component={Link} to={params.size ? `/races?${params.toString()}` : '/races'}
-          leftSection={<IconArrowLeft size={16} />} variant="light">Back to releases</Button>
-        <Button variant="light" leftSection={<IconRefresh size={16} />} loading={transfers.isFetching}
-          onClick={() => void transfers.refetch()}>Refresh</Button>
-      </Group>
-      <Title order={3} style={longNameStyle}>{release}</Title>
-      <Group align="end">
-        <TextInput label="Search transfers" placeholder="File, site or section" leftSection={<IconSearch size={16} />}
-          value={search} onChange={(event) => { setSearch(event.currentTarget.value); setPage(1); }}
-          style={{ flex: '1 1 200px' }} />
-        <Select label="Receiving site" placeholder="All sites" searchable clearable value={destination}
-          data={sites.map((site) => ({
-            value: site.Site,
-            label: `${site.Site} · ${formatBytes(site.SumSizeBytes)} · ${site.TransferCount.toLocaleString()} transfers`,
-          }))}
-          onChange={(value) => { setDestination(value); setPage(1); }} style={{ flex: '1 1 260px' }} />
-        {linkedSections && (
-          <Switch mb="xs" label={`Only ${linkedSections.split(',').join(', ')}`} checked={onlyLinkedSections}
-            onChange={(event) => { setOnlyLinkedSections(event.currentTarget.checked); setDestination(null); setPage(1); }} />
-        )}
-      </Group>
-      <Card withBorder radius="md" p={0}>
-        <QueryStatus loading={transfers.isLoading || transfers.isPlaceholderData || debouncedSearch !== search.trim()} error={transfers.error}
-          empty={!items.length} emptyLabel="No transfers match these filters." retry={() => void transfers.refetch()} />
-        {debouncedSearch === search.trim() && items.length > 0 && <TransferTable transfers={items} />}
-      </Card>
-      <PageControls page={page} hasMore={transfers.data?.hasMore}
-        fetching={transfers.isFetching || debouncedSearch !== search.trim()} onPage={setPage} />
-    </Stack>
-  );
-}
+const uniqueSorted = (values: string[]) => Array.from(new Set(values.map((v) => v.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
 
 export function Races() {
-  const { releaseName } = useParams<{ releaseName?: string }>();
+  const release = useParams().releaseName ?? '';
+  const navigate = useNavigate();
+  const isReleaseView = release !== '';
+  const setRelease = (name: string) => navigate(name ? `/races/${encodeURIComponent(name)}` : '/races');
+
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const prefetchRelease = usePrefetchRelease();
+
+  // A release opens at the top of the page; "All releases" returns to where
+  // the list was left. Runs in the commit, so a page transition captures the
+  // old view where it was and the new one where it will be. 'instant' beats
+  // the page's smooth scrolling, which would still be gliding at that point
+  // (and would move with reduced motion, too).
+  const listScroll = useRef(0);
+  const openRelease = (name: string) => {
+    void prefetchRelease(name).then(() => {
+      listScroll.current = window.scrollY;
+      setRelease(name);
+    });
+  };
+  // Keyboard focus follows the view: the release title after opening, the
+  // row that was opened after going back. Not on the first render, so a link
+  // or reload does not pull focus away from where the browser put it.
+  const lastOpened = useRef(release);
+  const firstRender = useRef(true);
+  useLayoutEffect(() => {
+    window.scrollTo({ top: release ? 0 : listScroll.current, behavior: 'instant' });
+    if (firstRender.current) { firstRender.current = false; return; }
+    if (release) {
+      lastOpened.current = release;
+      document.querySelector<HTMLElement>('.ra-subtitle-release')?.focus({ preventScroll: true });
+    } else if (lastOpened.current) {
+      document.querySelector<HTMLElement>(`[data-release="${CSS.escape(lastOpened.current)}"]`)?.focus({ preventScroll: true });
+    }
+  }, [release]);
+  const [period, setPeriod] = useState<RacePeriod>('24h');
+  const [search, setSearch] = useState('');
+  const [debouncedSearch] = useDebouncedValue(search.trim(), 350);
+  const [filters, setFilters] = useState<ListFilters>(NO_LIST_FILTERS);
+  // Latest activity first is the server's paging order: older pages only add
+  // rows below, and the most recently active release stays on top.
+  const [sort, setSort] = useState<SortState>({ key: 'activity', dir: 'desc' });
+  const onSort = (key: string, firstDir: SortDir = 'desc') =>
+    setSort((p) => (p.key === key ? { key, dir: p.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: firstDir }));
+  const nowMs = useNow(30000);
+
+  const list = useReleaseList({ period, search: debouncedSearch, sections: filters.sections, enabled: !isReleaseView, autoRefresh });
+  const recent = useRecentLines({ enabled: !isReleaseView, autoRefresh });
+  const knownSections = useKnownSections();
+
+  const sectionSet = useMemo(() => new Set(filters.sections), [filters.sections]);
+  const recentLines = useMemo(() => {
+    const lines = recent.data ?? [];
+    return sectionSet.size ? lines.filter((l) => sectionSet.has((l.Section || '').trim())) : lines;
+  }, [recent.data, sectionSet]);
+  const sectionOptions = useMemo(() => uniqueSorted([
+    ...(knownSections.data ?? []),
+    ...(recent.data ?? []).map((l) => l.Section || ''),
+    ...list.releases.flatMap((r) => splitSections(r.Section)),
+    ...filters.sections,
+  ]), [knownSections.data, recent.data, list.releases, filters.sections]);
+
+  const speedReference = useMemo(() => median(list.releases.map((r) => r.AvgSpeedKBs)), [list.releases]);
+  const filtered = useMemo(() => filterReleases(list.releases, filters, speedReference), [list.releases, filters, speedReference]);
+  const sorted = useMemo(() => sortReleases(filtered, sort), [filtered, sort]);
+  const kpis = useMemo(() => periodKpis(filtered), [filtered]);
+  const maxSize = Math.max(0, ...filtered.map((r) => r.TotalSizeBytes));
+  const maxTransfers = Math.max(0, ...filtered.map((r) => r.TransferCount));
+
+  const periodLabel = PERIODS.find((p) => p.value === period)?.label ?? '';
+  const scope = period === 'all' ? 'all time' : `last ${periodLabel}`;
+  const scopeText = period === 'all' ? 'the whole database' : `the ${scope}`;
+  const more = Boolean(list.hasNextPage);
+  // Size, transfer and speed filters run in the browser and only see the loaded pages.
+  const extraFilters = filters.minSizeBytes > 0 || filters.minTransfers > 0 || filters.speed !== 'all';
+  const partialHint = more && (sort.key !== 'activity' || sort.dir !== 'desc' || extraFilters);
+  const loaded = list.releases.length;
+  const inSections = filters.sections.length ? ` in the selected ${filters.sections.length === 1 ? 'section' : 'sections'}` : '';
+  const filteredOut = extraFilters && loaded > 0;
+  const emptyText = filteredOut
+    ? (more
+      ? `None of the ${loaded.toLocaleString()} releases loaded so far match the size, transfer and speed filters. Older releases may.`
+      : `None of the ${loaded.toLocaleString()} releases in ${scopeText} match the size, transfer and speed filters.`)
+    : debouncedSearch
+      ? `No release matching "${debouncedSearch}"${inSections} in ${scopeText}.`
+      : `No races recorded${inSections} in ${scopeText}.`;
+  const clearExtraFilters = () => setFilters((p) => ({ ...NO_LIST_FILTERS, sections: p.sections }));
+
+  // The release view's transfers (same cache as ReleaseView) for the header's freshness controls.
+  const transfers = useReleaseTransfers({ release, autoRefresh });
+  const refresh = () => {
+    if (isReleaseView) { void transfers.refetch(); return; }
+    void list.refetch();
+    void recent.refetch();
+  };
 
   return (
     <Stack gap="md">
-      <PageHeader tab="races" title="Races" actions={(
-        <Switch label="Auto-refresh (30s)" checked={autoRefresh}
-          onChange={(event) => setAutoRefresh(event.currentTarget.checked)} />
-      )} />
-      {releaseName ? <RaceDetails key={releaseName} release={releaseName} autoRefresh={autoRefresh} />
-        : <RaceHistory autoRefresh={autoRefresh} />}
+      <PageHeader
+        tab="races"
+        title="Races"
+        titleAddon={(
+          <Tooltip label="Read from slFtp's own race history database. Speeds are recorded for transfers made since this version." multiline w={280} withArrow styles={GLASS_TOOLTIP_STYLES} events={INFO_TOOLTIP_EVENTS}>
+            <Badge variant="light" color="grape" size="sm" leftSection={<IconDatabase size={11} />} rightSection={<IconInfoCircle size={11} style={{ opacity: 0.7 }} />} style={{ cursor: 'help' }}>slftp race DB</Badge>
+          </Tooltip>
+        )}
+        subtitle={isReleaseView
+          ? <Text component="span" fw="var(--fw-bold)" className="ra-subtitle-release" tabIndex={-1}><BreakableName name={release} /></Text>
+          : 'Releases, routes and speeds of past races'}
+        actions={(
+          <Group gap="sm" wrap="wrap">
+            <RefreshControls
+              updatedAt={isReleaseView ? transfers.dataUpdatedAt : list.dataUpdatedAt}
+              refreshing={isReleaseView ? transfers.isFetching : list.isFetching || recent.isFetching}
+              onRefresh={refresh}
+              auto={{ on: autoRefresh, onChange: setAutoRefresh, hint: 'Reads the race history again every 30 s.' }}
+            />
+          </Group>
+        )}
+      />
+
+      {isReleaseView ? (
+        <ReleaseView key={release} release={release} onBack={() => setRelease('')} autoRefresh={autoRefresh} />
+      ) : (
+        <>
+          <ReleaseControls
+            search={search} onSearch={setSearch}
+            period={period} onPeriod={setPeriod}
+            filters={filters} onFilters={(next) => setFilters((p) => ({ ...p, ...next }))}
+            sectionOptions={sectionOptions}
+          />
+
+          {list.error ? (
+            <QueryError title="Releases could not be loaded" error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} />
+          ) : list.isLoading ? (
+            <StatsSkeleton />
+          ) : (
+            <div className="sd-content" data-busy={list.isPlaceholderData || undefined}>
+              <Stack gap="md">
+                <RaceKpis kpis={kpis} more={more} scope={scope} />
+                <ActivityPanel lines={recentLines} nowMs={nowMs} error={recent.error ?? undefined} />
+                {partialHint && (
+                  <Text size="xs" c="dimmed">Sorting and the extra filters cover the {list.releases.length.toLocaleString()} releases loaded so far; load older releases to include them.</Text>
+                )}
+                <ReleaseList
+                  key={`${period}|${debouncedSearch}|${filters.sections.join(',')}`}
+                  releases={sorted}
+                  sort={sort} onSort={onSort}
+                  maxSize={maxSize} maxTransfers={maxTransfers} speedReference={speedReference}
+                  nowMs={nowMs}
+                  onOpen={openRelease}
+                  hasNextPage={more} fetchingNext={list.isFetchingNextPage} onFetchNext={() => list.fetchNextPage()}
+                  emptyText={emptyText}
+                  emptyAction={filteredOut && <Button size="xs" variant="default" leftSection={<IconFilterOff size={14} />} onClick={clearExtraFilters}>Clear these filters</Button>}
+                />
+              </Stack>
+            </div>
+          )}
+        </>
+      )}
     </Stack>
   );
 }

@@ -1,83 +1,73 @@
 import { apiClient } from '../../api/client';
+import { extractRaceLines, type RaceLine } from '../_shared/raceLines';
+import type { ReleasesPage } from './raceTypes';
 
-export type RaceTransfer = {
-  Id: number;
-  TsUnix: number;
-  SrcSite: string;
-  DstSite: string;
-  Section: string;
-  Release: string;
-  FileName: string;
-  SizeBytes: number;
-};
+export const RELEASES_PAGE_SIZE = 100;
+export const TRANSFERS_PAGE_SIZE = 500;
+/** Newest transfers behind the "Recent activity" panel. */
+export const RECENT_LINES = 500;
 
-export type RaceRelease = {
-  Release: string;
-  Section: string;
-  EarliestTsUnix: number;
-  LatestTsUnix: number;
-  TransferCount: number;
-  SumSizeBytes: number;
-};
-
-type RacePage<T> = {
-  enabled: boolean;
-  error: string;
-  hasMore: boolean;
-  items: T[];
-};
-
-type ReleasePage = RacePage<RaceRelease> & { sections: string[] };
-type TransferPage = RacePage<RaceTransfer> & {
-  sites: { Site: string; TransferCount: number; SumSizeBytes: number }[];
-};
-
-export const RACE_PAGE_SIZE = 100;
-
-function unwrapRaceResponse(data: unknown): unknown {
-  if (data && typeof data === 'object' && 'result' in data && Array.isArray(data.result)) {
-    data = data.result[0];
+// Unwrap the slftp envelope ({ result: [payload] }, payload possibly a JSON string).
+function unwrap(resData: unknown): unknown {
+  let result: unknown = resData;
+  const env = resData as { result?: unknown };
+  if (env?.result && Array.isArray(env.result)) result = env.result[0];
+  if (typeof result === 'string') {
+    try { return JSON.parse(result); } catch { return {}; }
   }
-  return typeof data === 'string' ? JSON.parse(data) : data;
+  return result;
 }
 
-async function raceRequest<T>(
-  method: string,
-  params: Record<string, string | number>,
-  signal: AbortSignal,
-): Promise<T> {
-  const { data } = await apiClient.post(`/ApiRacesService/${method}`, params, { signal });
-  const result = unwrapRaceResponse(data);
-  if (!result || typeof result !== 'object' || !('items' in result) || !Array.isArray(result.items)) {
-    throw new Error('Invalid response from the race stats service.');
-  }
-  if ('error' in result && typeof result.error === 'string' && result.error) {
-    throw new Error(result.error === 'stats disabled' ? 'The slFtp stats database is disabled.' : result.error);
-  }
-  return result as T;
+export function extractRaceReleases(resData: unknown): ReleasesPage {
+  const obj = unwrap(resData) as { items?: unknown; hasMore?: unknown; error?: unknown };
+  const rawItems = (Array.isArray(obj?.items) ? obj.items : []) as Array<{
+    Release?: string; Section?: string; EarliestTsUnix?: number; LatestTsUnix?: number;
+    TransferCount?: number; SumSizeBytes?: number; AuthSizeBytes?: number; AvgSpeedKBs?: number;
+  }>;
+  return {
+    items: rawItems.filter((i) => (i.Release || '').trim()).map((i) => ({
+      Release: (i.Release || '').trim(),
+      Section: i.Section || '',
+      EarliestTsUnix: i.EarliestTsUnix || 0,
+      LatestTsUnix: i.LatestTsUnix || 0,
+      TransferCount: i.TransferCount || 0,
+      TotalSizeBytes: (i.AuthSizeBytes || 0) > 0 ? (i.AuthSizeBytes as number) : (i.SumSizeBytes || 0),
+      AvgSpeedKBs: i.AvgSpeedKBs || 0,
+    })),
+    hasMore: Boolean(obj?.hasMore),
+    error: typeof obj?.error === 'string' ? obj.error : '',
+  };
 }
 
-export const fetchRaceReleases = (
-  page: number, lookbackSeconds: number, search: string, sections: string, signal: AbortSignal,
-) => raceRequest<ReleasePage>('GetRaceReleases', {
-  Page: page,
-  PageSize: RACE_PAGE_SIZE,
-  SinceUnix: lookbackSeconds ? Math.floor(Date.now() / 1000) - lookbackSeconds : 0,
-  Search: search,
-  Sections: sections,
-}, signal);
+// One page of releases, newest first. Search and sections are only sent when
+// set, so the plain list also works against a backend without these filters.
+export async function fetchReleasesPage({ page, sinceUnix, search, sections }: {
+  page: number; sinceUnix: number; search: string; sections: string[];
+}): Promise<ReleasesPage> {
+  const body: Record<string, unknown> = { Page: page, PageSize: RELEASES_PAGE_SIZE, SinceUnix: sinceUnix };
+  if (search) body.Search = search;
+  if (sections.length) body.Sections = sections.join(',');
+  const res = await apiClient.post('/ApiRacesService/GetRaceReleases', body);
+  const parsed = extractRaceReleases(res.data);
+  if (parsed.error) throw new Error(parsed.error === 'stats disabled' ? 'The slftp stats database is disabled.' : parsed.error);
+  return parsed;
+}
 
-export const fetchRaceTransfers = (
-  release: string, page: number, sections: string, search: string, destination: string, signal: AbortSignal,
-) => raceRequest<TransferPage>('GetRaceReleaseDetails', {
-  Release: release, Page: page, PageSize: RACE_PAGE_SIZE, Sections: sections, Search: search, Destination: destination,
-}, signal);
+export async function fetchRecentLines(): Promise<RaceLine[]> {
+  const res = await apiClient.post('/ApiRacesService/GetRaces', { Page: 1, PageSize: RECENT_LINES, SinceUnix: 0 });
+  return extractRaceLines(res.data);
+}
 
-export const fetchRecentTransfers = (signal: AbortSignal) =>
-  raceRequest<RacePage<RaceTransfer>>('GetRaces', { Page: 1, PageSize: 10, SinceUnix: 0 }, signal);
+export async function fetchReleaseTransfers(release: string, page: number): Promise<RaceLine[]> {
+  const res = await apiClient.post('/ApiRacesService/GetReleaseTransfers', {
+    Release: release, Page: page, PageSize: TRANSFERS_PAGE_SIZE, SinceUnix: 0,
+  });
+  return extractRaceLines(res.data);
+}
 
-export async function fetchRaceSections(signal: AbortSignal): Promise<string[]> {
-  const { data } = await apiClient.post('/ApiSitesService/GetAvailableSections', {}, { signal });
-  const result = unwrapRaceResponse(data);
-  return Array.isArray(result) ? result.filter((item): item is string => typeof item === 'string' && !!item.trim()) : [];
+/** Every section defined in slftp, so the section filter also offers sections without recent races. */
+export async function fetchKnownSections(): Promise<string[]> {
+  const res = await apiClient.post('/ApiSitesService/GetAvailableSections', {});
+  const raw = unwrap(res.data);
+  return Array.isArray(raw) ? raw.filter((s): s is string => typeof s === 'string') : [];
 }
