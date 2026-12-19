@@ -18,6 +18,10 @@ type
     procedure DeleteDbFiles;
     { polls the race statistics of the source site until the writer thread stored aWanted }
     function WaitForRaceStats(const aWanted: String): String;
+    { polls today's slow kick statistics until the writer thread stored aWanted }
+    function WaitForSlowKickStats(const aWanted: String): String;
+    { closes the stats database, runs aSql on it and opens it again }
+    procedure ExecuteOnClosedDb(const aSql: String);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -29,12 +33,15 @@ type
     procedure ProcessedTransferKeepsItsSpeed;
     procedure FxpResultsAreCountedPerRoute;
     procedure DatabaseWithoutSpeedColumnIsUpgraded;
+    procedure ReleaseTransfersCanBePagedBeyondFivePages;
+    procedure SlowKickDayViewStartsAtLocalMidnight;
+    procedure RemovingASiteRemovesItsFailedTransfers;
   end;
 
 implementation
 
 uses
-  SysUtils, DateUtils, mormot.core.base, mormot.db.raw.sqlite3, mormot.orm.core, mormot.rest.sqlite3,
+  SysUtils, DateUtils, mormot.core.base, mormot.core.unicode, mormot.db.raw.sqlite3, mormot.orm.core, mormot.rest.sqlite3,
   configunit, dbhandler, globals, statsunit;
 
 const
@@ -204,6 +211,34 @@ begin
   end;
 end;
 
+function TTestStatsRaceHistory.WaitForSlowKickStats(const aWanted: String): String;
+var
+  i: Integer;
+begin
+  Result := '';
+  for i := 1 to 100 do
+  begin
+    Result := String(StatsGetSlowKickStatsJson('*', 'DAY'));
+    if Pos(aWanted, Result) > 0 then
+      Exit;
+    Sleep(100);
+  end;
+end;
+
+procedure TTestStatsRaceHistory.ExecuteOnClosedDb(const aSql: String);
+var
+  fDb: TSqlDataBase;
+begin
+  statsUninit;
+  fDb := TSqlDataBase.Create(ExtractFilePath(ParamStr(0)) + DATABASEFOLDERNAME + PathDelim + DB_NAME);
+  try
+    fDb.Execute(StringToUTF8(aSql));
+  finally
+    fDb.Free;
+  end;
+  statsInit;
+end;
+
 procedure TTestStatsRaceHistory.ReleaseListIsLimitedByPeriodButCountsTheWholeRelease;
 var
   fJson: String;
@@ -275,6 +310,49 @@ begin
   statsProcessRace('SRC', 'DSTA', 'TV', 'Fresh.Release-GRP', 'fresh.rar', 5000000, 1024);
   fJson := WaitForRaceStats('"outAvgSpeedKBs":1024');
   CheckTrue(Pos('"outAvgSpeedKBs":1024', fJson) > 0, 'speed missing after the upgrade: ' + fJson);
+end;
+
+procedure TTestStatsRaceHistory.ReleaseTransfersCanBePagedBeyondFivePages;
+begin
+  // the fixture has four transfers of the release, three more make seven
+  ExecuteOnClosedDb('INSERT INTO StatsRecord (SrcSiteRec, DstSiteRec, SectionRec, FileInfoRec, SpeedKBs)' +
+    ' SELECT SrcSiteRec, DstSiteRec, SectionRec, FileInfoRec, SpeedKBs FROM StatsRecord WHERE ID IN (1, 2, 3)');
+
+  CheckTrue(Pos('"FileName"', String(StatsGetReleaseRacesJson(RELEASE_MULTI, 7, 1, 0))) > 0, 'seventh transfer missing');
+  CheckEquals(0, Pos('"FileName"', String(StatsGetReleaseRacesJson(RELEASE_MULTI, 8, 1, 0))), 'there is no eighth transfer');
+end;
+
+procedure TTestStatsRaceHistory.SlowKickDayViewStartsAtLocalMidnight;
+var
+  fJson: String;
+
+  function Insert(const aTarget: String; const aTime: TDateTime): String;
+  begin
+    Result := 'INSERT INTO SlowKickRecord (SourceSite, TargetSite, TimeStamp, Outcome) VALUES (''SRC'', ''' +
+      aTarget + ''', ''' + FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', aTime) + ''', 2)';
+  end;
+
+begin
+  ExecuteOnClosedDb(Insert('YESTERDAY', Date - 1 + EncodeTime(23, 59, 0, 0)));
+  ExecuteOnClosedDb(Insert('TODAY', Date + EncodeTime(0, 0, 1, 0)));
+
+  fJson := String(StatsGetSlowKickStatsJson('*', 'DAY'));
+  CheckTrue(Pos('TODAY', fJson) > 0, 'kick of today missing: ' + fJson);
+  CheckEquals(0, Pos('YESTERDAY', fJson), 'kick of yesterday must not be listed: ' + fJson);
+end;
+
+procedure TTestStatsRaceHistory.RemovingASiteRemovesItsFailedTransfers;
+var
+  fJson: String;
+begin
+  // GHOST never had a successful transfer, so it has no row in the site table
+  statsRecordFxpOutcome('SRC', 'GHOST', foSlowKick);
+  CheckTrue(Pos('GHOST', WaitForSlowKickStats('GHOST')) > 0, 'the kick was not stored');
+
+  RemoveStats('ghost');
+
+  fJson := String(StatsGetSlowKickStatsJson('*', 'DAY'));
+  CheckEquals(0, Pos('GHOST', fJson), 'removed site is still listed: ' + fJson);
 end;
 
 initialization

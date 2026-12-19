@@ -336,7 +336,8 @@ end;
 procedure _AggSpeed(const aSamples: TList<TSpeedSample>; out aAvgKBs, aPeakKBs: Int64);
 var
   speeds: TArray<Int64>;
-  i, lo, hi, sp: Int64;
+  i: Integer;
+  lo, hi, sp: Int64;
   n: Integer;
   bytes: Int64;
   secs: Double;
@@ -376,6 +377,13 @@ begin
     aAvgKBs := Round((bytes / secs) / 1024);
 end;
 
+// The stored timestamps are local time, but SQLite's 'now' is UTC: pass this instead of 'now', so that the
+// start of a day, month or year is the local one.
+function _LocalNow: String;
+begin
+  Result := FormatDateTime('yyyy"-"mm"-"dd hh":"nn":"ss', Now);
+end;
+
 function _SQLPeriodFromPeriod(const aPeriod: String): RawUTF8;
 begin
   if aPeriod = 'MONTH' then
@@ -409,7 +417,7 @@ begin
         ' COUNT(CASE WHEN Outcome = 3 THEN 1 END) AS otherFailures,' +
         ' CAST(strftime(''%s'', MAX(CASE WHEN COALESCE(Outcome, 0) IN (0, 2)' +
         ' THEN TimeStamp END), ''utc'') AS INTEGER) AS lastKickUnix' +
-        ' FROM SlowKickRecord WHERE TimeStamp >= date(''now'', ' + QuotedStr(_SQLPeriodFromPeriod(aPeriod)) + ')';
+        ' FROM SlowKickRecord WHERE TimeStamp >= date(' + QuotedStr(_LocalNow) + ', ' + QuotedStr(_SQLPeriodFromPeriod(aPeriod)) + ')';
       if (aTargetSite <> '') and (aTargetSite <> '*') then
         fSql := fSql + ' AND TargetSite = ' + QuotedStr(StringToUTF8(aTargetSite));
       fSql := fSql + ' GROUP BY TargetSite, SourceSite ORDER BY TargetSite, count DESC, SourceSite';
@@ -499,7 +507,7 @@ var
     try
       fStatsRec := TSQLStatsRecord.CreateAndFillPrepareJoined(ORMStatsDB.Client,
         '(DstSiteRec.Name = ? OR SrcSiteRec.Name = ?) AND timestamp > date(?, ?)',
-        [], [aSitename, aSitename, 'now', aSQLPeriod]);
+        [], [aSitename, aSitename, _LocalNow, aSQLPeriod]);
       try
         while fStatsRec.FillOne do
         begin
@@ -611,7 +619,7 @@ var
           begin
             fStatsRec := TSQLStatsRecord.CreateAndFillPrepareJoined(ORMStatsDB.Client,
               'SrcSiteRec.Name = ? AND timestamp > date(?, ?)',
-              [], [aSitename, 'now', aSQLPeriod]);
+              [], [aSitename, _LocalNow, aSQLPeriod]);
             try
               while fStatsRec.FillOne do
               begin
@@ -636,7 +644,7 @@ var
           begin
             fStatsRec := TSQLStatsRecord.CreateAndFillPrepareJoined(ORMStatsDB.Client,
               'DstSiteRec.Name = ? AND timestamp > date(?, ?)',
-              [], [aSitename, 'now', aSQLPeriod]);
+              [], [aSitename, _LocalNow, aSQLPeriod]);
             try
               while fStatsRec.FillOne do
               begin
@@ -1008,8 +1016,6 @@ begin
   fPage := aPage;
   if fPage <= 0 then
     fPage := 1;
-  if fPage > 5 then
-    fPage := 5;
 
   fPageSize := aPageSize;
   if fPageSize <= 0 then
@@ -1024,7 +1030,6 @@ begin
   TDocVariantData(fResultDoc).AddValue('error', '');
   TDocVariantData(fResultDoc).AddValue('page', fPage);
   TDocVariantData(fResultDoc).AddValue('pageSize', fPageSize);
-  TDocVariantData(fResultDoc).AddValue('maxPages', 5);
   TDocVariantData(fResultDoc).AddValue('release', StringToUTF8(Trim(aRelease)));
   fItemsArr.InitFast(dvArray);
 
@@ -1627,7 +1632,7 @@ var
 
     fStatsRec := TSQLStatsRecord.CreateAndFillPrepareJoined(ORMStatsDB.Client, 
       '(DstSiteRec.Name = ? OR SrcSiteRec.Name = ?) AND timestamp > date(?, ?)',
-      [], [aSitename, aSitename, 'now', aSQLPeriod]);
+      [], [aSitename, aSitename, _LocalNow, aSQLPeriod]);
     try
       while fStatsRec.FillOne do
       begin
@@ -1664,7 +1669,7 @@ var
             // input site is source
             fStatsRec := TSQLStatsRecord.CreateAndFillPrepareJoined(ORMStatsDB.Client,
               'SrcSiteRec.Name = ? AND timestamp > date(?, ?)',
-              [], [aSitename, 'now', aSQLPeriod]);
+              [], [aSitename, _LocalNow, aSQLPeriod]);
             try
               while fStatsRec.FillOne do
               begin
@@ -1708,7 +1713,7 @@ var
             // input site is destination
             fStatsRec := TSQLStatsRecord.CreateAndFillPrepareJoined(ORMStatsDB.Client,
               'DstSiteRec.Name = ? AND timestamp > date(?, ?)',
-              [], [aSitename, 'now', aSQLPeriod]);
+              [], [aSitename, _LocalNow, aSQLPeriod]);
             try
               while fStatsRec.FillOne do
               begin
