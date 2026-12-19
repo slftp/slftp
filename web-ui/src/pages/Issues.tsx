@@ -1,5 +1,6 @@
-import { Alert, Badge, Button, Card, Checkbox, Group, Loader, ScrollArea, Stack, Table, Text, TextInput, Title, Tooltip, Modal, ActionIcon, Breadcrumbs, Center, Pill } from '@mantine/core';
-import { IconAlertCircle, IconRefresh, IconSearch, IconPlus, IconBook, IconFolderOpen, IconArrowUp, IconChevronUp, IconChevronDown, IconSelector, IconLink, IconTrash } from '@tabler/icons-react';
+import { Alert, Badge, Button, Card, Checkbox, Group, Loader, Paper, ScrollArea, Stack, Table, Text, TextInput, ThemeIcon, Title, Tooltip, Modal, ActionIcon, Breadcrumbs, Center, Pill } from '@mantine/core';
+import { IconAlertCircle, IconRefresh, IconSearch, IconPlus, IconBook, IconFolderOpen, IconArrowUp, IconChevronUp, IconChevronDown, IconSelector, IconLink, IconTrash, IconCopy, IconAlertTriangle, IconEraser } from '@tabler/icons-react';
+import { useIsFlat } from '../context/ThemeContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -176,7 +177,7 @@ export function Issues() {
         color: 'green'
       });
     },
-    onError: (err: any) => {
+    onError: (err: Error) => {
       notifications.show({
         title: 'Error',
         message: err.message || 'Failed to clear issues',
@@ -184,6 +185,147 @@ export function Issues() {
       });
     },
   });
+
+  const deleteIssueMutation = useMutation({
+    mutationFn: async (issueId: number) => {
+      await apiClient.post('/ApiIssuesService/DeleteIssue', { IssueId: issueId });
+    },
+    onSuccess: () => {
+      refetch();
+      refetchSummary();
+      notifications.show({
+        title: 'Success',
+        message: 'Issue deleted.',
+        color: 'green'
+      });
+    },
+    onError: (err: Error) => {
+      notifications.show({
+        title: 'Error',
+        message: err.message || 'Failed to delete issue',
+        color: 'red'
+      });
+    },
+  });
+
+  const clearIssuesByTypeMutation = useMutation({
+    mutationFn: async (issueType: string) => {
+      await apiClient.post('/ApiIssuesService/ClearIssuesByType', { TypesCsv: issueType });
+    },
+    onSuccess: (_data, issueType) => {
+      refetch();
+      refetchSummary();
+      notifications.show({
+        title: 'Success',
+        message: `All ${issueType} issues cleared.`,
+        color: 'green'
+      });
+    },
+    onError: (err: Error) => {
+      notifications.show({
+        title: 'Error',
+        message: err.message || 'Failed to clear issues',
+        color: 'red'
+      });
+    },
+  });
+
+  const clearIssuesBySectionMutation = useMutation({
+    mutationFn: async (issueSection: string) => {
+      await apiClient.post('/ApiIssuesService/ClearIssuesBySection', { Section: issueSection });
+    },
+    onSuccess: (_data, issueSection) => {
+      refetch();
+      refetchSummary();
+      notifications.show({
+        title: 'Success',
+        message: `All issues in section ${issueSection} cleared.`,
+        color: 'green'
+      });
+    },
+    onError: (err: Error) => {
+      notifications.show({
+        title: 'Error',
+        message: err.message || 'Failed to clear issues',
+        color: 'red'
+      });
+    },
+  });
+
+  async function copyToClipboard(text: string): Promise<void> {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+
+    // Fallback for non-HTTPS contexts or blocked clipboard API
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.left = '-9999px';
+    textarea.style.top = '-9999px';
+    textarea.setAttribute('readonly', '');
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+
+    try {
+      const success = document.execCommand('copy');
+      if (!success) {
+        throw new Error('document.execCommand("copy") returned false');
+      }
+    } finally {
+      document.body.removeChild(textarea);
+    }
+  }
+
+  const handleCopyIssues = async () => {
+    if (!filtered.length) {
+      notifications.show({
+        title: 'Nothing to copy',
+        message: 'The issues table is empty.',
+        color: 'orange',
+      });
+      return;
+    }
+
+    const clean = (value: string | undefined) =>
+      String(value ?? '').replace(/[\t\n\r]/g, ' ');
+
+    const formatTime = (ts: number | undefined) => {
+      if (!ts) return '';
+      const d = new Date(ts * 1000);
+      return `${d.toLocaleDateString()} ${d.toLocaleTimeString()}`;
+    };
+
+    const header = ['Time', 'Type', 'Section', 'Release', 'Site', 'Event', 'Reason'];
+    const rows = filtered.map((i) => [
+      formatTime(i.TsUnix),
+      clean(i.IssueType),
+      clean(i.Section),
+      clean(i.ReleaseName),
+      clean(i.SiteName),
+      clean(i.KbEvent),
+      clean(i.Reason),
+    ]);
+
+    const tsv = [header.join('\t'), ...rows.map((r) => r.join('\t'))].join('\n');
+
+    try {
+      await copyToClipboard(tsv);
+      notifications.show({
+        title: 'Copied',
+        message: `${filtered.length} issue${filtered.length !== 1 ? 's' : ''} copied to clipboard.`,
+        color: 'green',
+      });
+    } catch (err) {
+      notifications.show({
+        title: 'Error',
+        message: err instanceof Error ? err.message : 'Failed to copy to clipboard.',
+        color: 'red',
+      });
+    }
+  };
 
   const { data: browserData, isLoading: browserLoading, isRefetching: browserRefetching } = useQuery({
     queryKey: ['issues-browser', selectedIssue?.SiteName, browserPath],
@@ -257,7 +399,7 @@ export function Issues() {
       refetch();
       refetchSummary();
     },
-    onError: (err: any) => {
+    onError: (err: Error) => {
       notifications.show({
         title: 'Error',
         message: err.message || 'Failed to add section',
@@ -376,29 +518,49 @@ export function Issues() {
 
   const typeBadgeStyle = (t: string) => {
     const u = (t || '').toUpperCase();
-    if (u === 'SKIP') return { background: 'rgba(251, 191, 36, 0.25)', border: '1px solid rgba(251, 191, 36, 0.5)', color: '#fbbf24' };
-    if (u === 'DONT_MATCH' || u === 'DONTMATCH') return { background: 'rgba(248, 113, 113, 0.25)', border: '1px solid rgba(248, 113, 113, 0.5)', color: '#f87171' };
-    if (u === 'MISSING_SECTION' || u === 'MISSING_SECTION_DIR') return { background: 'rgba(251, 146, 60, 0.25)', border: '1px solid rgba(251, 146, 60, 0.5)', color: '#fb923c' };
-    if (u === 'NUKE') return { background: 'rgba(168, 85, 247, 0.25)', border: '1px solid rgba(168, 85, 247, 0.5)', color: '#a855f7' };
-    return { background: 'rgba(100, 116, 139, 0.25)', border: '1px solid rgba(100, 116, 139, 0.5)', color: '#94a3b8' };
+    if (u === 'SKIP') return { background: 'color-mix(in srgb, var(--warning) 25%, transparent)', border: '1px solid color-mix(in srgb, var(--warning) 50%, transparent)', color: 'var(--mono-mid, #fbbf24)' };
+    if (u === 'DONT_MATCH' || u === 'DONTMATCH') return { background: 'color-mix(in srgb, var(--danger) 25%, transparent)', border: '1px solid color-mix(in srgb, var(--danger) 50%, transparent)', color: 'var(--mono-strong, #f87171)' };
+    if (u === 'MISSING_SECTION' || u === 'MISSING_SECTION_DIR') return { background: 'color-mix(in srgb, var(--danger) 25%, transparent)', border: '1px solid color-mix(in srgb, var(--danger) 50%, transparent)', color: 'var(--mono-strong, #fb923c)' };
+    if (u === 'NUKE') return { background: 'color-mix(in srgb, var(--text-secondary) 25%, transparent)', border: '1px solid color-mix(in srgb, var(--text-secondary) 50%, transparent)', color: 'var(--mono-calm, #a855f7)' };
+    return { background: 'color-mix(in srgb, var(--text-secondary) 25%, transparent)', border: '1px solid color-mix(in srgb, var(--text-secondary) 50%, transparent)', color: '#94a3b8' };
   };
 
+  const isFlat = useIsFlat();
+
   return (
-    <Stack>
+    <Stack className="fade-in">
+      <Paper className="vision-card" p="md" radius="md">
       <Group justify="space-between" align="center">
-        <Title order={2}>Issues</Title>
+        <Group gap="sm">
+          <ThemeIcon
+            size={38}
+            radius="md"
+            variant={isFlat ? 'light' : 'gradient'}
+            gradient={{ from: 'blue', to: 'cyan', deg: 135 }}
+            className={isFlat ? undefined : 'glow-primary'}
+          >
+            <IconAlertTriangle size={22} />
+          </ThemeIcon>
+          <Title order={3} className={isFlat ? undefined : 'gradient-text'}>Issues</Title>
+        </Group>
         <Group gap="xs">
-          <Button leftSection={<IconTrash size="1rem" />} variant="light" color="gray" onClick={() => clearIssuesMutation.mutate()} loading={clearIssuesMutation.isPending}>
-            Clear
+          <Button className="hover-lift" leftSection={<IconCopy size="1rem" />} onClick={handleCopyIssues} variant="light" color="blue">
+            Copy
           </Button>
-          <Button leftSection={<IconRefresh size="1rem" />} onClick={() => refetch()} loading={isFetching} variant="light">
+          <Tooltip label="Clear all issues">
+            <Button className="hover-lift" leftSection={<IconTrash size="1rem" />} variant="light" color="gray" onClick={() => clearIssuesMutation.mutate()} loading={clearIssuesMutation.isPending}>
+              Clear
+            </Button>
+          </Tooltip>
+          <Button className="hover-lift glow-btn" leftSection={<IconRefresh size="1rem" />} onClick={() => refetch()} loading={isFetching} variant="light">
             Refresh
           </Button>
         </Group>
       </Group>
+      </Paper>
 
       <Group>
-        <Card withBorder radius="md" p="sm" style={{ flex: 1 }}>
+        <Card className="vision-card" radius="md" p="sm" style={{ flex: 1 }}>
           {summaryLoading || !summary ? (
             <Group justify="center"><Loader size="sm" /></Group>
           ) : (
@@ -408,62 +570,118 @@ export function Issues() {
                   variant="light" 
                   style={{ 
                     cursor: 'pointer',
-                    background: 'rgba(100, 116, 139, 0.25)',
-                    border: '1px solid rgba(100, 116, 139, 0.5)',
-                    color: '#94a3b8'
+                    background: 'color-mix(in srgb, var(--text-secondary) 25%, transparent)',
+                    border: '1px solid color-mix(in srgb, var(--text-secondary) 50%, transparent)',
+                    color: 'var(--text-secondary)'
                   }} 
                   onClick={() => setFilter('')}
                 >
                   Total: {summary.Total}
                 </Badge>
-                <Badge
-                  variant="light"
-                  style={{ 
-                    cursor: 'pointer',
-                    background: 'rgba(251, 191, 36, 0.25)',
-                    border: '1px solid rgba(251, 191, 36, 0.5)',
-                    color: '#fbbf24'
-                  }}
-                  onClick={() => setFilter((prev) => upsertFilterField(prev, 'type', 'SKIP'))}
-                >
-                  Skip: {summary.Skip}
-                </Badge>
-                <Badge
-                  variant="light"
-                  style={{ 
-                    cursor: 'pointer',
-                    background: 'rgba(248, 113, 113, 0.25)',
-                    border: '1px solid rgba(248, 113, 113, 0.5)',
-                    color: '#f87171'
-                  }}
-                  onClick={() => setFilter((prev) => upsertFilterField(prev, 'type', 'DONT_MATCH'))}
-                >
-                  DontMatch: {summary.DontMatch}
-                </Badge>
-                <Badge
-                  variant="light"
-                  style={{
-                    cursor: 'pointer',
-                    background: 'rgba(251, 146, 60, 0.25)',
-                    border: '1px solid rgba(251, 146, 60, 0.5)',
-                    color: '#fb923c'
-                  }}
-                  onClick={() => setFilter((prev) => upsertFilterField(prev, 'type', 'MISSING_SECTION'))}
-                >
-                  MissingSection: {summary.MissingSection}
-                </Badge>
-                <Badge
-                  variant="light"
-                  style={{ 
-                    cursor: 'pointer',
-                    background: 'rgba(168, 85, 247, 0.25)',
-                    border: '1px solid rgba(168, 85, 247, 0.5)',
-                    color: '#a855f7'
-                  }}
-                  onClick={() => setFilter((prev) => upsertFilterField(prev, 'type', 'NUKE'))}
-                >
-                  Nuke: {summary.Nuke}
-                </Badge>
+                <Group gap={4} wrap="nowrap">
+                  <Badge
+                    variant="light"
+                    style={{
+                      cursor: 'pointer',
+                      background: 'color-mix(in srgb, var(--warning) 25%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--warning) 50%, transparent)',
+                      color: 'var(--mono-mid, #fbbf24)'
+                    }}
+                    onClick={() => setFilter((prev) => upsertFilterField(prev, 'type', 'SKIP'))}
+                  >
+                    Skip: {summary.Skip}
+                  </Badge>
+                  <ActionIcon
+                    size="xs"
+                    variant="light"
+                    color="yellow"
+                    aria-label="Clear all SKIP issues"
+                    title="Clear all SKIP issues"
+                    loading={clearIssuesByTypeMutation.isPending && clearIssuesByTypeMutation.variables === 'SKIP'}
+                    disabled={clearIssuesByTypeMutation.isPending}
+                    onClick={() => clearIssuesByTypeMutation.mutate('SKIP')}
+                  >
+                    <IconTrash size="0.85rem" />
+                  </ActionIcon>
+                </Group>
+                <Group gap={4} wrap="nowrap">
+                  <Badge
+                    variant="light"
+                    style={{
+                      cursor: 'pointer',
+                      background: 'color-mix(in srgb, var(--danger) 25%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--danger) 50%, transparent)',
+                      color: 'var(--mono-strong, #f87171)'
+                    }}
+                    onClick={() => setFilter((prev) => upsertFilterField(prev, 'type', 'DONT_MATCH'))}
+                  >
+                    DontMatch: {summary.DontMatch}
+                  </Badge>
+                  <ActionIcon
+                    size="xs"
+                    variant="light"
+                    color="red"
+                    aria-label="Clear all DONT_MATCH issues"
+                    title="Clear all DONT_MATCH issues"
+                    loading={clearIssuesByTypeMutation.isPending && clearIssuesByTypeMutation.variables === 'DONT_MATCH'}
+                    disabled={clearIssuesByTypeMutation.isPending}
+                    onClick={() => clearIssuesByTypeMutation.mutate('DONT_MATCH')}
+                  >
+                    <IconTrash size="0.85rem" />
+                  </ActionIcon>
+                </Group>
+                <Group gap={4} wrap="nowrap">
+                  <Badge
+                    variant="light"
+                    style={{
+                      cursor: 'pointer',
+                      background: 'color-mix(in srgb, var(--danger) 25%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--danger) 50%, transparent)',
+                      color: 'var(--mono-strong, #fb923c)'
+                    }}
+                    onClick={() => setFilter((prev) => upsertFilterField(prev, 'type', 'MISSING_SECTION'))}
+                  >
+                    MissingSection: {summary.MissingSection}
+                  </Badge>
+                  <ActionIcon
+                    size="xs"
+                    variant="light"
+                    color="orange"
+                    aria-label="Clear all MISSING_SECTION issues"
+                    title="Clear all MISSING_SECTION issues"
+                    loading={clearIssuesByTypeMutation.isPending && clearIssuesByTypeMutation.variables === 'MISSING_SECTION'}
+                    disabled={clearIssuesByTypeMutation.isPending}
+                    onClick={() => clearIssuesByTypeMutation.mutate('MISSING_SECTION')}
+                  >
+                    <IconTrash size="0.85rem" />
+                  </ActionIcon>
+                </Group>
+                <Group gap={4} wrap="nowrap">
+                  <Badge
+                    variant="light"
+                    style={{
+                      cursor: 'pointer',
+                      background: 'color-mix(in srgb, var(--text-secondary) 25%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--text-secondary) 50%, transparent)',
+                      color: 'var(--mono-calm, #a855f7)'
+                    }}
+                    onClick={() => setFilter((prev) => upsertFilterField(prev, 'type', 'NUKE'))}
+                  >
+                    Nuke: {summary.Nuke}
+                  </Badge>
+                  <ActionIcon
+                    size="xs"
+                    variant="light"
+                    color="violet"
+                    aria-label="Clear all NUKE issues"
+                    title="Clear all NUKE issues"
+                    loading={clearIssuesByTypeMutation.isPending && clearIssuesByTypeMutation.variables === 'NUKE'}
+                    disabled={clearIssuesByTypeMutation.isPending}
+                    onClick={() => clearIssuesByTypeMutation.mutate('NUKE')}
+                  >
+                    <IconTrash size="0.85rem" />
+                  </ActionIcon>
+                </Group>
               </Group>
               <Text size="xs" c="dimmed">Window: {formatWindowSeconds(summary.WindowSeconds)}</Text>
             </Group>
@@ -494,7 +712,7 @@ export function Issues() {
         </Alert>
       )}
 
-      <Card withBorder radius="md" p={0}>
+      <Card className="vision-card no-lift" radius="md" p={0}>
         {isLoading && !data ? (
           <Group justify="center" p="md"><Loader size="md" /></Group>
         ) : (
@@ -509,7 +727,7 @@ export function Issues() {
                   <Table.Th>Site</Table.Th>
                   <Table.Th>Event</Table.Th>
                   <Table.Th>Reason</Table.Th>
-                  <Table.Th style={{ width: 80 }}>Actions</Table.Th>
+                  <Table.Th style={{ width: 120 }}>Actions</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -580,6 +798,34 @@ export function Issues() {
                               onClick={() => navigate(`/rules?site=${encodeURIComponent(i.SiteName)}`)}
                             >
                               <IconBook size="1rem" />
+                            </ActionIcon>
+                          </Tooltip>
+                        )}
+                        {i.IssueType && (
+                          <Tooltip label="Delete this issue">
+                            <ActionIcon
+                              variant="light"
+                              color="gray"
+                              size="sm"
+                              loading={deleteIssueMutation.isPending && deleteIssueMutation.variables === i.Id}
+                              disabled={deleteIssueMutation.isPending}
+                              onClick={() => deleteIssueMutation.mutate(i.Id)}
+                            >
+                              <IconTrash size="1rem" />
+                            </ActionIcon>
+                          </Tooltip>
+                        )}
+                        {i.Section && (
+                          <Tooltip label={`Clear all issues in section ${i.Section}`}>
+                            <ActionIcon
+                              variant="light"
+                              color="orange"
+                              size="sm"
+                              loading={clearIssuesBySectionMutation.isPending && clearIssuesBySectionMutation.variables === i.Section}
+                              disabled={clearIssuesBySectionMutation.isPending}
+                              onClick={() => clearIssuesBySectionMutation.mutate(i.Section)}
+                            >
+                              <IconEraser size="1rem" />
                             </ActionIcon>
                           </Tooltip>
                         )}

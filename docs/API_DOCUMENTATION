@@ -176,6 +176,9 @@ Issues (ApiIssuesService)
 - GetIssues: Body {"Limit":<int>, "SinceUnix":<int>, "TypesCsv":"..."}. Returns recent issues/events.
 - DeleteIssue: Body {"IssueId":<int>}. Deletes a specific issue by ID.
 - ClearIssues: Clears the in-memory issues buffer.
+- ClearIssuesByType: Body {"TypesCsv":"SKIP,NUKE"}. Deletes all issues of the listed types. An empty list deletes nothing.
+- ClearIssuesBySection: Body {"Section":"..."}. Deletes all issues of a section. An empty section deletes nothing.
+  Sites listed in slftp.spamconf [kb] skip_sites, dont_match_sites, nuke_sites or missing_sites record no issues of that type.
 
 Logs (ApiLogService)
 - GetLogs: Body {"Lines":<int>}. Returns array of log lines.

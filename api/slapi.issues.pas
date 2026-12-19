@@ -42,6 +42,8 @@ type
     destructor Destroy; override;
 
     procedure Clear;
+    procedure ClearByTypes(const aTypesCsv: string);
+    procedure ClearBySection(const aSection: string);
     procedure AddIssue(const aIssueType, aSection, aReleaseName, aSiteName, aReason, aKbEvent: string;
       const aDedupKey: string = ''; const aDedupTtlSeconds: integer = 0);
     procedure DeleteIssue(const aIssueId: Int64);
@@ -163,6 +165,56 @@ begin
     FCount := 0;
     FNextId := 1;
     FDedupLastSeen.Clear;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TIssuesStore.ClearByTypes(const aTypesCsv: string);
+var
+  i: integer;
+  idx: integer;
+  typesUpper: string;
+begin
+  typesUpper := UpperCase(StringReplace(Trim(aTypesCsv), ' ', '', [rfReplaceAll]));
+  if typesUpper = '' then
+    Exit;
+
+  FLock.Enter('issues_clear_types');
+  try
+    for i := 0 to FCount - 1 do
+    begin
+      idx := (FHead + i) mod FCapacity;
+      if FEvents[idx].Id = 0 then
+        Continue;
+      if CsvContainsType(typesUpper, NormalizeType(FEvents[idx].IssueType)) then
+        FEvents[idx].Id := 0; // Mark as deleted
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TIssuesStore.ClearBySection(const aSection: string);
+var
+  i: integer;
+  idx: integer;
+  sectionUpper: string;
+begin
+  sectionUpper := UpperCase(Trim(aSection));
+  if sectionUpper = '' then
+    Exit;
+
+  FLock.Enter('issues_clear_section');
+  try
+    for i := 0 to FCount - 1 do
+    begin
+      idx := (FHead + i) mod FCapacity;
+      if FEvents[idx].Id = 0 then
+        Continue;
+      if UpperCase(Trim(FEvents[idx].Section)) = sectionUpper then
+        FEvents[idx].Id := 0; // Mark as deleted
+    end;
   finally
     FLock.Leave;
   end;

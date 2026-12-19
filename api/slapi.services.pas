@@ -571,6 +571,14 @@ type
     /// DELETE /api/issues
     /// Clears the in-memory issues buffer
     function ClearIssues: boolean;
+
+    /// DELETE /api/issues/by-type
+    /// Clears issues matching TypesCsv (e.g. "SKIP,NUKE"). Empty TypesCsv is a no-op
+    function ClearIssuesByType(const TypesCsv: RawUTF8): boolean;
+
+    /// DELETE /api/issues/by-section
+    /// Clears all issues with the given Section. Empty Section is a no-op
+    function ClearIssuesBySection(const Section: RawUTF8): boolean;
   end;
 
   { Log Service API }

@@ -444,7 +444,7 @@ begin
       if (event = kbeNUKE) then
       begin
         // nuking an old rls not in kb
-        IssueLog('NUKE', section, rls, sitename, 'not in kb', KBEventTypeToString(event),
+        IssueLogFiltered('NUKE', section, rls, sitename, 'not in kb', KBEventTypeToString(event),
           'NUKE|' + sitename + '|' + rls);
         irc_Addstats(Format('<c4>[NUKE]</c> %s %s @ %s (not in kb)',
           [section, rls, '<b>' + sitename + '</b>']));
@@ -676,7 +676,7 @@ begin
           if (p.rls.section <> '') and (s.sectiondir[p.rls.section] = '') then
           begin
             irc_Addstats(Format('<c5>[SECTION NOT SET]</c> : %s %s @ %s (%s)', [p.rls.section, p.rls.rlsname, sitename, KBEventTypeToString(event)]));
-            IssueLog('MISSING_SECTION', p.rls.section, p.rls.rlsname, sitename, '', KBEventTypeToString(event),
+            IssueLogFiltered('MISSING_SECTION', p.rls.section, p.rls.rlsname, sitename, '', KBEventTypeToString(event),
               'MISSING_SECTION|' + sitename + '|' + p.rls.section, 300);
           end;
         end;
@@ -707,7 +707,7 @@ begin
       if (p.rls.section <> '') and (s.sectiondir[p.rls.section] = '') then
       begin
         irc_Addstats(Format('<c5>[SECTION NOT SET]</c> : %s %s @ %s (%s)', [p.rls.section, p.rls.rlsname, sitename, KBEventTypeToString(event)]));
-        IssueLog('MISSING_SECTION', p.rls.section, p.rls.rlsname, sitename, '', KBEventTypeToString(event),
+        IssueLogFiltered('MISSING_SECTION', p.rls.section, p.rls.rlsname, sitename, '', KBEventTypeToString(event),
           'MISSING_SECTION|' + sitename + '|' + p.rls.section, 300);
       end;
     end;
@@ -743,7 +743,7 @@ begin
     if (event = kbeNUKE) then
     begin
       psource.Status := rssNuked;
-      IssueLog('NUKE', p.rls.section, p.rls.rlsname, psource.Name, '', KBEventTypeToString(event),
+      IssueLogFiltered('NUKE', p.rls.section, p.rls.rlsname, psource.Name, '', KBEventTypeToString(event),
         'NUKE|' + psource.Name + '|' + p.rls.rlsname);
       irc_Addstats(Format('<c4>[NUKE]</c> %s %s @ <b>%s</b>',
         [section, rls, sitename]));
@@ -782,16 +782,18 @@ begin
     // announce SKIP and DONT MATCH only if the site is not a PRE site
     if (psource <> nil) and (psource.status <> rssRealPre) then
     begin
-      if (rule_result = raDrop) and (spamcfg.ReadBool('kb', 'skip_rls', True)) then
+      if (rule_result = raDrop) and (spamcfg.ReadBool('kb', 'skip_rls', True))
+        and not IsSiteFilteredForIssueType('SKIP', psource.Name) then
       begin
-        IssueLog('SKIP', p.rls.section, p.rls.rlsname, psource.Name, psource.reason, KBEventTypeToString(event),
+        IssueLogFiltered('SKIP', p.rls.section, p.rls.rlsname, psource.Name, psource.reason, KBEventTypeToString(event),
           'SKIP|' + psource.Name + '|' + p.rls.rlsname);
         irc_Addstats(Format('<c5>[SKIP]</c> : %s %s @ %s "%s" (%s)',
           [p.rls.section, p.rls.rlsname, psource.Name, psource.reason, KBEventTypeToString(event)]));
       end
-      else if (rule_result = raDontmatch) and (spamcfg.ReadBool('kb', 'dont_match_rls', True)) then
+      else if (rule_result = raDontmatch) and (spamcfg.ReadBool('kb', 'dont_match_rls', True))
+        and not IsSiteFilteredForIssueType('DONT_MATCH', psource.Name) then
       begin
-        IssueLog('DONT_MATCH', p.rls.section, p.rls.rlsname, psource.Name, psource.reason, KBEventTypeToString(event),
+        IssueLogFiltered('DONT_MATCH', p.rls.section, p.rls.rlsname, psource.Name, psource.reason, KBEventTypeToString(event),
           'DONT_MATCH|' + psource.Name + '|' + p.rls.rlsname);
         irc_Addstats(Format('<c5>[DONT MATCH]</c> : %s %s @ %s "%s" (%s)',
           [p.rls.section, p.rls.rlsname, psource.Name, psource.reason, KBEventTypeToString(event)]));

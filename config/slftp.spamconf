@@ -40,6 +40,15 @@ renamed_release=1
 # release caught as section X but is already in section X message on ADMIN chan
 already_in_another_section=1
 
+# Suppress [SKIP] / [DONT MATCH] / [NUKE] / [MISSING_SECTION] issues for the listed sites.
+# [SKIP] and [DONT MATCH] are also not announced on IRC.
+# Comma separated site names, case insensitive, wildcards allowed. Example: SITE1,*TAG*
+# Empty = no filtering.
+skip_sites=
+dont_match_sites=
+nuke_sites=
+missing_sites=
+
 [addinfo]
 # UPDATE announce when iMDB info has been addded
 imdbupdate=1

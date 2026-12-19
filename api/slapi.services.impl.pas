@@ -258,6 +258,8 @@ type
 	    function GetIssues(const Limit: integer; const SinceUnix: Int64; const TypesCsv: RawUTF8; out Response: TApiIssuesList): boolean;
 	    function DeleteIssue(const IssueId: Int64): boolean;
 	    function ClearIssues: boolean;
+	    function ClearIssuesByType(const TypesCsv: RawUTF8): boolean;
+	    function ClearIssuesBySection(const Section: RawUTF8): boolean;
 	  end;
 
 	  { Log Service Implementation }
@@ -852,6 +854,34 @@ function TApiIssuesServiceImpl.ClearIssues: boolean;
 begin
   IssuesStore.Clear;
   Result := True;
+end;
+
+function TApiIssuesServiceImpl.ClearIssuesByType(const TypesCsv: RawUTF8): boolean;
+begin
+  Result := False;
+  try
+    if UTF8ToString(TypesCsv) = '' then
+      Exit; // refuse: empty filter must not wipe all issues
+    IssuesStore.ClearByTypes(UTF8ToString(TypesCsv));
+    Result := True;
+  except
+    on E: Exception do
+      Debug(dpError, section, Format('[EXCEPTION] ClearIssuesByType: %s', [E.Message]));
+  end;
+end;
+
+function TApiIssuesServiceImpl.ClearIssuesBySection(const Section: RawUTF8): boolean;
+begin
+  Result := False;
+  try
+    if UTF8ToString(Section) = '' then
+      Exit; // refuse: empty filter must not wipe all issues
+    IssuesStore.ClearBySection(UTF8ToString(Section));
+    Result := True;
+  except
+    on E: Exception do
+      Debug(dpError, section, Format('[EXCEPTION] ClearIssuesBySection: %s', [E.Message]));
+  end;
 end;
 
 { System status peak tracking }

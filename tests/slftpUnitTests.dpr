@@ -97,7 +97,8 @@ uses
   pazoTests,
   newsTests,
   routeconfigTests,
-  statsunitTests;
+  statsunitTests,
+  slapi.issueshookTests;
 
 // allow more user mode address space
 {$SetPEFlags $20}

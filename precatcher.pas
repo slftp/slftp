@@ -154,7 +154,7 @@ begin
   siteObj := FindSiteByName(aNetname, aSitename);
   if (siteObj <> nil) and (siteObj.sectiondir[aSection] = '') then
   begin
-    IssueLog('MISSING_SECTION', aSection, aReleaseName, aSitename, aReason, aKbEvent,
+    IssueLogFiltered('MISSING_SECTION', aSection, aReleaseName, aSitename, aReason, aKbEvent,
       'MISSING_SECTION|' + aSitename + '|' + aSection, 300);
     irc_Addstats(Format('<c5>[SECTION NOT SET]</c> : %s %s @ %s (%s)',
       [aSection, aReleaseName, aSitename, aKbEvent]));

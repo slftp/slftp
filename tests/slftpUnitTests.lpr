@@ -70,7 +70,8 @@ uses
   mormot.db.sql.sqlite3,
   newsTests,
   routeconfigTests,
-  statsunitTests;
+  statsunitTests,
+  slapi.issueshookTests;
 
 {* returns the value of the --junit=<filename> command line option
    @returns(the file name, or empty string if the option is not present) *}
