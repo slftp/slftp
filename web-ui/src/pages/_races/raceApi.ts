@@ -18,6 +18,15 @@ function unwrap(resData: unknown): unknown {
   return result;
 }
 
+const errorText = (error: string) => (error === 'stats disabled' ? 'The slftp stats database is disabled.' : error);
+
+// The server reports its errors inside a normal response; without this check they look like "no transfers".
+function linesOrThrow(resData: unknown): RaceLine[] {
+  const error = (unwrap(resData) as { error?: unknown } | undefined)?.error;
+  if (typeof error === 'string' && error) throw new Error(errorText(error));
+  return extractRaceLines(resData);
+}
+
 export function extractRaceReleases(resData: unknown): ReleasesPage {
   const obj = unwrap(resData) as { items?: unknown; hasMore?: unknown; error?: unknown };
   const rawItems = (Array.isArray(obj?.items) ? obj.items : []) as Array<{
@@ -49,20 +58,20 @@ export async function fetchReleasesPage({ page, sinceUnix, search, sections }: {
   if (sections.length) body.Sections = sections.join(',');
   const res = await apiClient.post('/ApiRacesService/GetRaceReleases', body);
   const parsed = extractRaceReleases(res.data);
-  if (parsed.error) throw new Error(parsed.error === 'stats disabled' ? 'The slftp stats database is disabled.' : parsed.error);
+  if (parsed.error) throw new Error(errorText(parsed.error));
   return parsed;
 }
 
 export async function fetchRecentLines(): Promise<RaceLine[]> {
   const res = await apiClient.post('/ApiRacesService/GetRaces', { Page: 1, PageSize: RECENT_LINES, SinceUnix: 0 });
-  return extractRaceLines(res.data);
+  return linesOrThrow(res.data);
 }
 
 export async function fetchReleaseTransfers(release: string, page: number): Promise<RaceLine[]> {
   const res = await apiClient.post('/ApiRacesService/GetReleaseTransfers', {
     Release: release, Page: page, PageSize: TRANSFERS_PAGE_SIZE, SinceUnix: 0,
   });
-  return extractRaceLines(res.data);
+  return linesOrThrow(res.data);
 }
 
 /** Every section defined in slftp, so the section filter also offers sections without recent races. */

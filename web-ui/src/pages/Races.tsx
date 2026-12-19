@@ -53,8 +53,13 @@ export function Races() {
   // the page's smooth scrolling, which would still be gliding at that point
   // (and would move with reduced motion, too).
   const listScroll = useRef(0);
+  // Only the latest click opens, and none once the page has been left.
+  const openRequest = useRef(0);
+  useEffect(() => () => { openRequest.current += 1; }, []);
   const openRelease = (name: string) => {
+    const request = ++openRequest.current;
     void prefetchRelease(name).then(() => {
+      if (request !== openRequest.current) return;
       listScroll.current = window.scrollY;
       setRelease(name);
     });

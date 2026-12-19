@@ -88,7 +88,7 @@ export function ReleaseControls({
           <Popover.Dropdown>
             <Stack gap="sm">
               <Text size="xs" c="dimmed">These act on the releases loaded so far.</Text>
-              <Select label="Min size" data={MIN_SIZE_OPTIONS} value={String(filters.minSizeBytes)} allowDeselect={false} onChange={(v) => onFilters({ minSizeBytes: Number(v) || 0 })} comboboxProps={{ withinPortal: false }} />
+              <Select label="Min volume" data={MIN_SIZE_OPTIONS} value={String(filters.minSizeBytes)} allowDeselect={false} onChange={(v) => onFilters({ minSizeBytes: Number(v) || 0 })} comboboxProps={{ withinPortal: false }} />
               <Select label="Min transfers" data={MIN_TRANSFERS_OPTIONS} value={String(filters.minTransfers)} allowDeselect={false} onChange={(v) => onFilters({ minTransfers: Number(v) || 0 })} comboboxProps={{ withinPortal: false }} />
               <SpeedFilter label="Average speed" value={filters.speed} onChange={(v) => onFilters({ speed: v })} />
               {more > 0 && (

@@ -99,7 +99,7 @@ export function ReleaseList({
                   <SortableTh label="Duration" columnKey="duration" sort={sort} onSort={onSort} align="right" />
                   <SortableTh label="Section" columnKey="section" sort={sort} onSort={onSort} firstDir="asc" />
                   <SortableTh label="Transfers" columnKey="transfers" sort={sort} onSort={onSort} />
-                  <SortableTh label="Size" columnKey="size" sort={sort} onSort={onSort} />
+                  <SortableTh label="Volume" columnKey="size" sort={sort} onSort={onSort} />
                   <SortableTh label="Avg speed" columnKey="speed" sort={sort} onSort={onSort} info={<SpeedInfo />} />
                 </Table.Tr>
               </Table.Thead>
@@ -165,7 +165,7 @@ export function ReleaseList({
                   </div>
                   <div className="ra-card-stats">
                     <div><span className="ra-card-label">Transfers</span><CountCell count={r.TransferCount} max={maxTransfers} bar={false} /></div>
-                    <div><span className="ra-card-label">Size</span><SizeCell bytes={r.TotalSizeBytes} max={maxSize} bar={false} /></div>
+                    <div><span className="ra-card-label">Volume</span><SizeCell bytes={r.TotalSizeBytes} max={maxSize} bar={false} /></div>
                     <div><span className="ra-card-label">Avg speed</span><SpeedCell kbs={r.AvgSpeedKBs} reference={speedReference} bar={false} /></div>
                   </div>
                 </Card>
