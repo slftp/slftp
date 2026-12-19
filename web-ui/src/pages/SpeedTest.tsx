@@ -1,8 +1,9 @@
-import { ActionIcon, Alert, Badge, Button, Card, Code, Grid, Group, Loader, MultiSelect, Paper, ScrollArea, Select, Stack, Table, Tabs, Text, Title, Tooltip, useMantineColorScheme } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Code, Divider, Grid, Group, Loader, MultiSelect, Paper, ScrollArea, Select, Stack, Table, Tabs, Text, Title, Tooltip, useMantineColorScheme } from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { IconArrowRight, IconRefresh, IconTrash, IconActivity, IconCheck, IconX, IconClock, IconGrid3x3, IconAlertCircle, IconFileOff } from '@tabler/icons-react';
+import { IconArrowRight, IconRefresh, IconTrash, IconActivity, IconCheck, IconX, IconClock, IconGrid3x3, IconAlertCircle, IconFileOff, IconChevronUp, IconChevronDown, IconSelector } from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { GLASS_TOOLTIP_STYLES, INFO_TOOLTIP_EVENTS } from '../components/tooltip';
 import { apiClient } from '../api/client';
 import { notifications } from '@mantine/notifications';
 
@@ -121,7 +122,7 @@ export function SpeedTest() {
       return data as string[];
     },
     enabled: !!testId,
-    refetchInterval: (testStatus === 'finished' || testStatus === 'error' || testStatus === 'aborted') ? false : 30000,
+    refetchInterval: (testStatus === 'finished' || testStatus === 'error' || testStatus === 'aborted') ? false : 2000,
   });
 
   const { data: statusData } = useQuery({
@@ -137,7 +138,7 @@ export function SpeedTest() {
       return data as SpeedTestLogResponse;
     },
     enabled: !!testId,
-    refetchInterval: (testStatus === 'finished' || testStatus === 'error' || testStatus === 'aborted') ? false : 30000,
+    refetchInterval: (testStatus === 'finished' || testStatus === 'error' || testStatus === 'aborted') ? false : 2000,
   });
 
   useEffect(() => {
@@ -353,6 +354,52 @@ export function SpeedTest() {
     return { sites: siteArray, matrix };
   };
 
+  // Sortable result table. Numeric fields (speed/amount/time) sort by value,
+  // text fields lexically; Clicking a header toggles asc/desc.
+  type SortField = 'status' | 'source' | 'destination' | 'speed' | 'amount' | 'time' | 'started';
+  const [sortField, setSortField] = useState<SortField | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const handleSort = (f: SortField) => {
+    if (sortField === f) { setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')); }
+    else { setSortField(f); setSortDir('asc'); }
+  };
+  const sortValue = (r: SpeedTestResult, f: SortField): number | string => {
+    switch (f) {
+      case 'status': return r.status;
+      case 'source': return r.source;
+      case 'destination': return r.destination;
+      case 'speed': { const n = parseFloat(r.speed); return isNaN(n) ? -1 : n; }
+      case 'amount': { const m = (r.amount || '').match(/([\d.]+)\s*MB/i); return m ? parseFloat(m[1]) : -1; }
+      case 'time': { const n = parseFloat(r.time); return isNaN(n) ? -1 : n; }
+      case 'started': return r.startTime || '';
+    }
+  };
+  const sortedResults = useMemo(() => {
+    if (!sortField) return results;
+    const arr = [...results];
+    arr.sort((a, b) => {
+      const va = sortValue(a, sortField); const vb = sortValue(b, sortField);
+      const c = (typeof va === 'number' && typeof vb === 'number') ? va - vb : String(va).localeCompare(String(vb));
+      return sortDir === 'asc' ? c : -c;
+    });
+    return arr;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results, sortField, sortDir]);
+
+  const renderSortTh = (field: SortField, label: string, opts?: { nowrap?: boolean }) => (
+    <Table.Th
+      onClick={() => handleSort(field)}
+      style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: opts?.nowrap ? 'nowrap' : undefined, width: opts?.nowrap ? 1 : undefined }}
+    >
+      <Group gap={4} wrap="nowrap">
+        <span>{label}</span>
+        {sortField === field
+          ? (sortDir === 'asc' ? <IconChevronUp size={12} /> : <IconChevronDown size={12} />)
+          : <IconSelector size={12} style={{ opacity: 0.35 }} />}
+      </Group>
+    </Table.Th>
+  );
+
   const { data: historicalSpeedsData } = useQuery({
     queryKey: ['historical-speed-results'],
     queryFn: async () => {
@@ -450,7 +497,7 @@ export function SpeedTest() {
 
   return (
     <Stack>
-      <Tabs value={activeTab} onChange={setActiveTab}>
+      <Tabs variant="pills" classNames={{ tab: 'pill-tab', list: 'pill-tab-list' }} color="blue" value={activeTab} onChange={setActiveTab}>
         <Tabs.List>
           <Tabs.Tab value="local" leftSection={<IconActivity size="0.8rem" />}>Local Speedtest</Tabs.Tab>
           <Tabs.Tab value="out" leftSection={<IconArrowRight size="0.8rem" />}>Outbound (Site-to-Site)</Tabs.Tab>
@@ -459,7 +506,9 @@ export function SpeedTest() {
           <Tabs.Tab value="cleanup" leftSection={<IconTrash size="0.8rem" />}>Cleanup</Tabs.Tab>
         </Tabs.List>
 
-        <Card withBorder radius="md" mt="md" p="md">
+        <Divider mt="xs" mb="xs" />
+
+        <Paper className="vision-card no-lift" radius="md" mt="md" p="md">
           <Tabs.Panel value="local">
             <form onSubmit={localForm.onSubmit(handleStartLocal)}>
               <Stack>
@@ -470,7 +519,7 @@ export function SpeedTest() {
                   searchable
                   {...localForm.getInputProps('site')}
                 />
-                <Button type="submit" loading={startTestMutation.isPending} disabled={!!testId && testStatus === 'running'}>
+                <Button className="hover-lift glow-btn" type="submit" loading={startTestMutation.isPending} disabled={!!testId && testStatus === 'running'}>
                   Start Local Speedtest
                 </Button>
               </Stack>
@@ -494,7 +543,7 @@ export function SpeedTest() {
                   searchable
                   {...outForm.getInputProps('dests')}
                 />
-                <Button type="submit" loading={startTestMutation.isPending} disabled={!!testId && testStatus === 'running'}>
+                <Button className="hover-lift glow-btn" type="submit" loading={startTestMutation.isPending} disabled={!!testId && testStatus === 'running'}>
                   Start Outbound Test
                 </Button>
               </Stack>
@@ -518,7 +567,7 @@ export function SpeedTest() {
                   searchable
                   {...inForm.getInputProps('sources')}
                 />
-                <Button type="submit" loading={startTestMutation.isPending} disabled={!!testId && testStatus === 'running'}>
+                <Button className="hover-lift glow-btn" type="submit" loading={startTestMutation.isPending} disabled={!!testId && testStatus === 'running'}>
                   Start Inbound Test
                 </Button>
               </Stack>
@@ -602,17 +651,17 @@ export function SpeedTest() {
                   searchable
                   {...cleanupForm.getInputProps('sites')}
                 />
-                <Button type="submit" color="red" loading={startTestMutation.isPending} disabled={!!testId && testStatus === 'running'}>
+                <Button className="hover-lift glow-btn-danger" type="submit" color="red" loading={startTestMutation.isPending} disabled={!!testId && testStatus === 'running'}>
                   Cleanup Files
                 </Button>
               </Stack>
             </form>
           </Tabs.Panel>
-        </Card>
+        </Paper>
       </Tabs>
 
       {sitesWithoutSpeedTest.length > 0 && (
-        <Alert icon={<IconAlertCircle size="1rem" />} title="Sites without SPEEDTEST section" color="yellow" variant="light">
+        <Alert className="alert-glass-warn" icon={<IconAlertCircle size="1rem" />} title="Sites without SPEEDTEST section" color="yellow" variant="light">
           <Text size="sm">
             The following sites do not have a SPEEDTEST section configured: <strong>{sitesWithoutSpeedTest.join(', ')}</strong>
           </Text>
@@ -620,7 +669,7 @@ export function SpeedTest() {
       )}
 
       {activeMatrixData.sites.length > 1 && (
-        <Paper shadow="xs" p="md" withBorder>
+        <Paper className="vision-card no-lift" radius="md" p="md">
           <Group justify="space-between" mb="md">
             <Title order={5}>{matrixTitle}</Title>
             {!showLiveMatrix && (
@@ -642,7 +691,7 @@ export function SpeedTest() {
                   <Table.Th style={{ minWidth: '100px' }}>From \ To</Table.Th>
                   {activeMatrixData.sites.map(dst => (
                     <Table.Th key={dst} style={{ minWidth: '80px', textAlign: 'center' }}>
-                      <Text size="xs" fw={700}>{dst}</Text>
+                      <Text size="xs" fw="var(--fw-bold)">{dst}</Text>
                     </Table.Th>
                   ))}
                 </Table.Tr>
@@ -650,7 +699,7 @@ export function SpeedTest() {
               <Table.Tbody>
                 {activeMatrixData.sites.map(src => (
                   <Table.Tr key={src}>
-                    <Table.Td style={{ fontWeight: 700 }}>{src}</Table.Td>
+                    <Table.Td style={{ fontWeight: 'var(--fw-bold)' }}>{src}</Table.Td>
                     {activeMatrixData.sites.map(dst => {
                       const result = activeMatrixData.matrix[src][dst];
                       const speed = result ? formatSpeed(result.speed) : null;
@@ -663,7 +712,7 @@ export function SpeedTest() {
                             textAlign: 'center'
                           }}
                         >
-                          <Text c={colorScheme === 'dark' ? 'gray.5' : 'gray.7'} fw={700}>-</Text>
+                          <Text c={colorScheme === 'dark' ? 'gray.5' : 'gray.7'} fw="var(--fw-bold)">-</Text>
                         </Table.Td>;
                       }
 
@@ -680,7 +729,7 @@ export function SpeedTest() {
                       }
 
                       if (result.status === 'running') {
-                        return <Tooltip key={dst} label="Running...">
+                        return <Tooltip key={dst} label="Running..." styles={GLASS_TOOLTIP_STYLES} events={INFO_TOOLTIP_EVENTS}>
                           <Table.Td style={{
                             backgroundColor: colorScheme === 'dark' ? 'var(--mantine-color-blue-9)' : 'var(--mantine-color-blue-1)',
                             textAlign: 'center'
@@ -691,20 +740,20 @@ export function SpeedTest() {
                       }
 
                       if (result.status === 'success') {
-                        return <Tooltip key={dst} label={showLiveMatrix ? `${speed?.value} ${speed?.unit} - ${result.amount}` : `${speed?.value} ${speed?.unit} (Average)`}>
+                        return <Tooltip key={dst} label={showLiveMatrix ? `${speed?.value} ${speed?.unit} - ${result.amount}` : `${speed?.value} ${speed?.unit} (Average)`} styles={GLASS_TOOLTIP_STYLES} events={INFO_TOOLTIP_EVENTS}>
                           <Table.Td style={{
                             backgroundColor: colorScheme === 'dark' ? 'var(--mantine-color-green-9)' : 'var(--mantine-color-green-3)',
                             textAlign: 'center',
                             cursor: 'pointer'
                           }}>
-                            <Text size="xs" fw={700} c="black">{speed?.value}</Text>
+                            <Text size="xs" fw="var(--fw-bold)" c="black">{speed?.value}</Text>
                             <Text size="xs" c="dark.9">{speed?.unit}</Text>
                           </Table.Td>
                         </Tooltip>;
                       }
 
                       if (result.status === 'no_file') {
-                        return <Tooltip key={dst} label={result.message || 'No speedtest file found'}>
+                        return <Tooltip key={dst} label={result.message || 'No speedtest file found'} styles={GLASS_TOOLTIP_STYLES} events={INFO_TOOLTIP_EVENTS}>
                           <Table.Td style={{
                             backgroundColor: colorScheme === 'dark' ? 'var(--mantine-color-yellow-9)' : 'var(--mantine-color-yellow-3)',
                             textAlign: 'center',
@@ -715,7 +764,7 @@ export function SpeedTest() {
                         </Tooltip>;
                       }
 
-                      return <Tooltip key={dst} label={result.message || 'Failed'}>
+                      return <Tooltip key={dst} label={result.message || 'Failed'} styles={GLASS_TOOLTIP_STYLES} events={INFO_TOOLTIP_EVENTS}>
                         <Table.Td style={{
                           backgroundColor: colorScheme === 'dark' ? 'var(--mantine-color-red-9)' : 'var(--mantine-color-red-3)',
                           textAlign: 'center',
@@ -735,7 +784,7 @@ export function SpeedTest() {
 
       <Grid gutter="md">
         <Grid.Col span={{ base: 12, md: 8 }}>
-          <Paper shadow="xs" p="md" withBorder style={{ height: '100%' }}>
+          <Paper className="vision-card no-lift" radius="md" p="md" style={{ height: '100%' }}>
             <Group justify="space-between" mb="md">
               <Title order={5}>Transfer Results</Title>
               {testId && (
@@ -768,22 +817,22 @@ export function SpeedTest() {
                 <Table striped highlightOnHover>
                   <Table.Thead>
                     <Table.Tr>
-                      <Table.Th>Status</Table.Th>
-                      <Table.Th>Source</Table.Th>
-                      <Table.Th>Destination</Table.Th>
-                      <Table.Th>Speed</Table.Th>
-                      <Table.Th>Amount</Table.Th>
-                      <Table.Th style={{ width: 1, whiteSpace: 'nowrap' }}>Time</Table.Th>
-                      <Table.Th>Started</Table.Th>
+                      {renderSortTh('status', 'Status')}
+                      {renderSortTh('source', 'Source')}
+                      {renderSortTh('destination', 'Destination')}
+                      {renderSortTh('speed', 'Speed')}
+                      {renderSortTh('amount', 'Amount')}
+                      {renderSortTh('time', 'Time', { nowrap: true })}
+                      {renderSortTh('started', 'Started')}
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
-                    {results.map((r, i) => {
+                    {sortedResults.map((r, i) => {
                       const speed = formatSpeed(r.speed);
                       const bgColor = r.status === 'no_file' ?
-                        'rgba(255, 193, 7, 0.1)' :
+                        'color-mix(in srgb, var(--warning) 10%, transparent)' :
                         r.status === 'failed' ?
-                          'rgba(255, 0, 0, 0.05)' :
+                          'color-mix(in srgb, var(--danger) 5%, transparent)' :
                           undefined;
                       return (
                         <Table.Tr key={i} style={{ backgroundColor: bgColor }}>
@@ -793,7 +842,7 @@ export function SpeedTest() {
                           <Table.Td>
                             {r.speed ? (
                               <Group gap={4}>
-                                <Text size="lg" fw={700} c="blue">{speed.value}</Text>
+                                <Text size="lg" fw="var(--fw-bold)" c="blue">{speed.value}</Text>
                                 <Text size="sm" c="dimmed">{speed.unit}</Text>
                               </Group>
                             ) : (
@@ -827,7 +876,7 @@ export function SpeedTest() {
         </Grid.Col>
 
         <Grid.Col span={{ base: 12, md: 4 }}>
-          <Paper shadow="xs" p="md" withBorder style={{ height: '100%' }}>
+          <Paper className="vision-card no-lift" radius="md" p="md" style={{ height: '100%' }}>
             <Group justify="space-between" mb="xs">
               <Title order={5}>Log</Title>
               <Text size="sm" c={testStatus === 'running' ? 'blue' : testStatus === 'error' ? 'red' : testStatus === 'aborted' ? 'yellow' : 'green'}>
@@ -835,7 +884,7 @@ export function SpeedTest() {
               </Text>
             </Group>
             <ScrollArea h={500} viewportRef={viewport} type="auto">
-              <Code block style={{ minHeight: '100%', fontSize: '0.75rem' }}>
+              <Code block className="log-glass" style={{ minHeight: '100%', fontSize: '0.75rem' }}>
                 {logs.length > 0 ? logs.map((l, i) => (
                   <div key={i}>{l}</div>
                 )) : <Text c="dimmed">No logs yet...</Text>}

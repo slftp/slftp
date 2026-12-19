@@ -1,13 +1,14 @@
-import { Alert, Badge, Button, Card, Center, Group, Loader, ScrollArea, Stack, Switch, Table, Text, TextInput, Title, Autocomplete, ActionIcon, Tooltip, Tabs, Textarea, Modal } from '@mantine/core';
-import { IconAlertCircle, IconPlayerPlay, IconWand, IconBolt, IconCpu, IconSettings, IconUpload, IconDeviceFloppy, IconListCheck, IconCheck, IconX, IconBan, IconNews, IconTrash, IconRocket, IconHelpCircle } from '@tabler/icons-react';
+import { Alert, Badge, Button, Center, Divider, Group, Loader, Paper, ScrollArea, Stack, Switch, Table, Text, TextInput, ThemeIcon, Title, Autocomplete, ActionIcon, Tooltip, Tabs, Textarea, Modal } from '@mantine/core';
+import { IconAlertCircle, IconPlayerPlay, IconWand, IconBolt, IconCpu, IconSettings, IconUpload, IconDeviceFloppy, IconListCheck, IconCheck, IconX, IconBan, IconNews, IconTrash, IconTool, IconRocket, IconHelpCircle } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
 import { useMemo, useState, useRef } from 'react';
 import { apiClient, batchTestSections, saveSectionTesterData, loadSectionTesterData, type SectionTestItem } from '../api/client';
-import { SpeedTest } from './SpeedTest';
-import { ConfigEditor } from './ConfigEditor';
+import { useIsFlat } from '../context/ThemeContext';
 import { Pre } from './Pre';
 import { Help } from './Help';
+import { SpeedTest } from './SpeedTest';
+import { ConfigEditor } from './ConfigEditor';
 
 type RecentRelease = {
   ReleaseName: string;
@@ -185,7 +186,7 @@ function ReleaseSimulator() {
 
   return (
     <Stack>
-      <Card withBorder radius="md" p="md">
+      <Paper className="vision-card no-lift" radius="md" p="md">
         <Stack gap="md">
           <Autocomplete
             label="Recent Releases (last 50)"
@@ -205,7 +206,7 @@ function ReleaseSimulator() {
                 onChange={(e) => setSection(e.currentTarget.value)}
                 style={{ flex: 1 }}
               />
-              <Tooltip label="Detect section from release name">
+              <Tooltip classNames={{ tooltip: 'tip-themed' }} label="Detect section from release name">
                 <ActionIcon
                   variant="light"
                   color="blue"
@@ -232,6 +233,7 @@ function ReleaseSimulator() {
               onChange={(e) => setSimulatePre(e.currentTarget.checked)}
             />
             <Button
+              className="hover-lift glow-btn"
               leftSection={<IconPlayerPlay size="1rem" />}
               onClick={() => simulateMutation.mutate()}
               loading={simulateMutation.isPending}
@@ -241,7 +243,7 @@ function ReleaseSimulator() {
             </Button>
           </Group>
         </Stack>
-      </Card>
+      </Paper>
 
       {simulateMutation.isPending && (
         <Group justify="center" p="md"><Loader size="md" /></Group>
@@ -267,14 +269,14 @@ function ReleaseSimulator() {
 
       {sim && !sim.Skipped && (
         <>
-          <Card withBorder radius="md" p="sm">
+          <Paper className="vision-card" radius="md" p="sm">
             <Group justify="space-between">
               <Group gap="xs">
                 <Badge color="gray" variant="light">Total sites: {sim.TotalSites}</Badge>
                 <Badge color="teal" variant="light">Allowed: {sim.AllowedSites}</Badge>
                 <Badge color="violet" variant="light">{simulatePre ? 'PRE' : 'NEWDIR'}</Badge>
               </Group>
-              <Tooltip label="Show how this section was built">
+              <Tooltip classNames={{ tooltip: 'tip-themed' }} label="Show how this section was built">
                 <Button
                   variant="subtle"
                   size="compact-sm"
@@ -286,7 +288,7 @@ function ReleaseSimulator() {
                 </Button>
               </Tooltip>
             </Group>
-          </Card>
+          </Paper>
 
           <Group>
             <TextInput
@@ -297,7 +299,7 @@ function ReleaseSimulator() {
             />
           </Group>
 
-          <Card withBorder radius="md" p="md">
+          <Paper className="vision-card no-lift" radius="md" p="md">
             <Table striped highlightOnHover withTableBorder>
               <Table.Thead>
                 <Table.Tr>
@@ -327,9 +329,9 @@ function ReleaseSimulator() {
                 )}
               </Table.Tbody>
             </Table>
-          </Card>
+          </Paper>
 
-          <Card withBorder radius="md" p="md">
+          <Paper className="vision-card no-lift" radius="md" p="md">
             <Title order={4}>Routes ({routes.length})</Title>
             {routes.length === 0 ? (
               <Text size="sm" c="dimmed">No routes.</Text>
@@ -355,7 +357,7 @@ function ReleaseSimulator() {
                 </Table.Tbody>
               </Table>
             )}
-          </Card>
+          </Paper>
         </>
       )}
 
@@ -537,7 +539,7 @@ function SectionsSimulator() {
   return (
     <Stack gap="md">
       {/* Header with stats and buttons */}
-      <Card withBorder radius="md" p="sm">
+      <Paper className="vision-card" radius="md" p="sm">
         <Group justify="space-between" wrap="wrap">
           <Group gap="xs">
             <Badge color="gray" variant="light">Total: {parsedItems.length}</Badge>
@@ -556,7 +558,7 @@ function SectionsSimulator() {
               ref={fileInputRef}
               onChange={handleFileUpload}
             />
-            <Tooltip label="Upload Release.txt file">
+            <Tooltip classNames={{ tooltip: 'tip-themed' }} label="Upload Release.txt file">
               <ActionIcon
                 variant="light"
                 color="blue"
@@ -566,7 +568,7 @@ function SectionsSimulator() {
                 <IconUpload size="1.125rem" />
               </ActionIcon>
             </Tooltip>
-            <Tooltip label="Save test data">
+            <Tooltip classNames={{ tooltip: 'tip-themed' }} label="Save test data">
               <ActionIcon
                 variant="light"
                 color="green"
@@ -578,6 +580,7 @@ function SectionsSimulator() {
               </ActionIcon>
             </Tooltip>
             <Button
+              className="hover-lift glow-btn"
               leftSection={<IconPlayerPlay size="1rem" />}
               onClick={handleRunTest}
               loading={testMutation.isPending}
@@ -587,10 +590,10 @@ function SectionsSimulator() {
             </Button>
           </Group>
         </Group>
-      </Card>
+      </Paper>
 
       {/* Content textarea */}
-      <Card withBorder radius="md" p="md">
+      <Paper className="vision-card no-lift" radius="md" p="md">
         <Stack gap="xs">
           <Group justify="space-between">
             <Text size="sm" fw={500}>Release.txt Content</Text>
@@ -611,7 +614,7 @@ function SectionsSimulator() {
             }}
           />
         </Stack>
-      </Card>
+      </Paper>
 
       {/* Loading state */}
       {testMutation.isPending && (
@@ -630,7 +633,7 @@ function SectionsSimulator() {
 
       {/* Results table */}
       {hasResults && (
-        <Card withBorder radius="md" p="md">
+        <Paper className="vision-card no-lift" radius="md" p="md">
           <Stack gap="md">
             <Group justify="space-between">
               <Title order={4}>Test Results</Title>
@@ -659,8 +662,8 @@ function SectionsSimulator() {
                     key={idx}
                     style={{
                       backgroundColor: result.matched 
-                        ? 'rgba(0, 150, 0, 0.05)' 
-                        : 'rgba(255, 0, 0, 0.05)',
+                        ? 'color-mix(in srgb, var(--success) 5%, transparent)' 
+                        : 'color-mix(in srgb, var(--danger) 5%, transparent)',
                       borderLeft: `4px solid ${result.matched ? '#099268' : '#fa5252'}`,
                     }}
                   >
@@ -704,7 +707,7 @@ function SectionsSimulator() {
               </Table.Tbody>
             </Table>
           </Stack>
-        </Card>
+        </Paper>
       )}
 
       {/* Save success notification */}
@@ -767,7 +770,7 @@ function NewsViewer() {
 
   return (
     <Stack gap="md">
-      <Card withBorder radius="md" p="md">
+      <Paper className="vision-card no-lift" radius="md" p="md">
         <Group justify="space-between" mb="md">
           <Group gap="xs">
             <Text fw={500}>slftp.news</Text>
@@ -779,7 +782,7 @@ function NewsViewer() {
             )}
           </Group>
           <Group gap="sm">
-            <Tooltip label={newsData?.Enabled ? 'News enabled — click to disable' : 'News disabled — click to enable'} withArrow>
+            <Tooltip classNames={{ tooltip: 'tip-themed' }} label={newsData?.Enabled ? 'News enabled — click to disable' : 'News disabled — click to enable'} withArrow>
               <Switch
                 checked={newsData?.Enabled ?? true}
                 onChange={(e) => setNewsEnabledMutation.mutate(e.currentTarget.checked)}
@@ -787,8 +790,9 @@ function NewsViewer() {
                 label={newsData?.Enabled ? 'Enabled' : 'Disabled'}
               />
             </Tooltip>
-            <Tooltip label="Clear all news" withArrow>
+            <Tooltip classNames={{ tooltip: 'tip-themed' }} label="Clear all news" withArrow>
               <ActionIcon
+                className="hover-lift"
                 variant="light"
                 color="red"
                 onClick={() => { if (confirm('Delete all news entries?')) deleteAllNewsMutation.mutate(); }}
@@ -821,7 +825,7 @@ function NewsViewer() {
                       </Badge>
                     </Table.Td>
                     <Table.Td><Text size="xs" c="dimmed">{entry.Date}</Text></Table.Td>
-                    <Table.Td><Badge size="xs" variant="outline">{entry.Category}</Badge></Table.Td>
+                    <Table.Td><Badge size="xs" variant="light">{entry.Category}</Badge></Table.Td>
                     <Table.Td><Text size="sm">{entry.Message}</Text></Table.Td>
                     <Table.Td>
                       <ActionIcon
@@ -844,71 +848,89 @@ function NewsViewer() {
             <Text size="sm" c="dimmed">No news entries</Text>
           </Center>
         )}
-      </Card>
+      </Paper>
     </Stack>
   );
 }
 
 export function Tools() {
   const [activeTab, setActiveTab] = useState<string | null>('simulator');
+  const isFlat = useIsFlat();
 
   return (
-    <Stack>
-      <Title order={2}>Tools</Title>
+    <Stack className="fade-in">
+      <Paper className="vision-card" p="md" radius="md">
+        <Group gap="sm">
+          <ThemeIcon
+            size={38}
+            radius="md"
+            variant={isFlat ? 'light' : 'gradient'}
+            gradient={{ from: 'blue', to: 'cyan', deg: 135 }}
+            className={isFlat ? undefined : 'glow-primary'}
+          >
+            <IconTool size={22} />
+          </ThemeIcon>
+          <Title order={3} className={isFlat ? undefined : 'gradient-text'}>Tools</Title>
+        </Group>
+      </Paper>
 
-      <Tabs value={activeTab} onChange={setActiveTab}>
-        <Tabs.List>
-          <Tabs.Tab value="pre" leftSection={<IconRocket size="0.8rem" />}>
-            PRE
-          </Tabs.Tab>
-          <Tabs.Tab value="simulator" leftSection={<IconCpu size="0.8rem" />}>
-            Release Simulator
-          </Tabs.Tab>
-          <Tabs.Tab value="sections-simulator" leftSection={<IconListCheck size="0.8rem" />}>
-            Section Tester
-          </Tabs.Tab>
-          <Tabs.Tab value="speedtest" leftSection={<IconBolt size="0.8rem" />}>
-            Speedtests
-          </Tabs.Tab>
-          <Tabs.Tab value="config" leftSection={<IconSettings size="0.8rem" />}>
-            Config Editor
-          </Tabs.Tab>
-          <Tabs.Tab value="news" leftSection={<IconNews size="0.8rem" />}>
-            News
-          </Tabs.Tab>
-          <Tabs.Tab value="help" leftSection={<IconHelpCircle size="0.8rem" />}>
-            Help
-          </Tabs.Tab>
-        </Tabs.List>
+      <Paper className="vision-card no-lift" p="sm" radius="md">
+        <Tabs variant="pills" classNames={{ tab: 'pill-tab', list: 'pill-tab-list' }} color="blue" value={activeTab} onChange={setActiveTab}>
+          <Tabs.List>
+            <Tabs.Tab value="pre" leftSection={<IconRocket size="0.8rem" />}>
+              PRE
+            </Tabs.Tab>
+            <Tabs.Tab value="simulator" leftSection={<IconCpu size="0.8rem" />}>
+              Release Simulator
+            </Tabs.Tab>
+            <Tabs.Tab value="sections-simulator" leftSection={<IconListCheck size="0.8rem" />}>
+              Section Tester
+            </Tabs.Tab>
+            <Tabs.Tab value="speedtest" leftSection={<IconBolt size="0.8rem" />}>
+              Speedtests
+            </Tabs.Tab>
+            <Tabs.Tab value="config" leftSection={<IconSettings size="0.8rem" />}>
+              Config Editor
+            </Tabs.Tab>
+            <Tabs.Tab value="news" leftSection={<IconNews size="0.8rem" />}>
+              News
+            </Tabs.Tab>
+            <Tabs.Tab value="help" leftSection={<IconHelpCircle size="0.8rem" />}>
+              Help
+            </Tabs.Tab>
+          </Tabs.List>
 
-        <Tabs.Panel value="pre" pt="xs">
-          <Pre />
-        </Tabs.Panel>
+          <Divider mt="xs" mb="md" />
 
-        <Tabs.Panel value="simulator" pt="xs">
-          <ReleaseSimulator />
-        </Tabs.Panel>
+          <Tabs.Panel value="pre" pt="md">
+            <Pre />
+          </Tabs.Panel>
 
-        <Tabs.Panel value="sections-simulator" pt="xs">
-          <SectionsSimulator />
-        </Tabs.Panel>
+          <Tabs.Panel value="simulator" pt="md">
+            <ReleaseSimulator />
+          </Tabs.Panel>
 
-        <Tabs.Panel value="speedtest" pt="xs">
-          <SpeedTest />
-        </Tabs.Panel>
+          <Tabs.Panel value="sections-simulator" pt="md">
+            <SectionsSimulator />
+          </Tabs.Panel>
 
-        <Tabs.Panel value="config" pt="xs">
-          <ConfigEditor />
-        </Tabs.Panel>
+          <Tabs.Panel value="speedtest" pt="md">
+            <SpeedTest />
+          </Tabs.Panel>
 
-        <Tabs.Panel value="news" pt="xs">
-          <NewsViewer />
-        </Tabs.Panel>
+          <Tabs.Panel value="config" pt="md">
+            <ConfigEditor />
+          </Tabs.Panel>
 
-        <Tabs.Panel value="help" pt="xs">
-          <Help />
-        </Tabs.Panel>
-      </Tabs>
+          <Tabs.Panel value="news" pt="md">
+            <NewsViewer />
+          </Tabs.Panel>
+
+          <Tabs.Panel value="help" pt="md">
+            <Help />
+          </Tabs.Panel>
+        </Tabs>
+      </Paper>
     </Stack>
   );
 }
