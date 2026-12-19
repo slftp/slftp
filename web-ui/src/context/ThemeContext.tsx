@@ -8,9 +8,9 @@ import { useIdleFlag } from '../utils/useIdleFlag';
 
 export type { FxLevel, ThemeType };
 
-// One choice: the theme. It brings its colours and its effects. Dark (default)
-// and Light are monochrome and flat, Graphite is flat with colour, Vision is
-// the effect-rich look. The effect level ('flat', or 'rich' for Vision)
+// One choice: the theme. It brings its colours and its effects. Vision (default)
+// is the effect-rich look, Dark and Light are monochrome and flat, Graphite is
+// flat with colour. The effect level ('flat', or 'rich' for Vision)
 // follows the theme and is mirrored as body[data-fx] for the CSS.
 // Density scales the whole UI via the root font-size (see index.css), so fonts,
 // paddings, icons and cards grow/shrink together.
@@ -42,7 +42,10 @@ interface ThemeContextValue {
   availableDensities: { value: DensityType; label: string }[];
 }
 
-const STORAGE_KEY = 'slftp-webui-theme';
+const STORAGE_KEY = 'slftp-webui-theme-v2';
+// Written on every visit while Dark was the default, so a stored 'dark' there
+// is no choice of the user's.
+const LEGACY_THEME_STORAGE_KEY = 'slftp-webui-theme';
 // Former style switch; the theme decides now, so both keys are cleared.
 const OLD_STYLE_STORAGE_KEYS = ['slftp-webui-style', 'slftp-webui-style-v2'];
 const DENSITY_STORAGE_KEY = 'slftp-webui-density';
@@ -102,8 +105,11 @@ function themeTransition(origin: ThemeChangeOrigin | undefined, update: () => vo
   });
 }
 
-export function ThemeProvider({ children, defaultTheme = THEMES.dark, defaultDensity = 'md' }: ThemeProviderProps) {
-  const [currentTheme, setCurrentTheme] = useState<ThemeType>(() => readStored(STORAGE_KEY, isThemeType, defaultTheme));
+export function ThemeProvider({ children, defaultTheme = THEMES.vision, defaultDensity = 'md' }: ThemeProviderProps) {
+  const [currentTheme, setCurrentTheme] = useState<ThemeType>(() => {
+    const legacy = readStored(LEGACY_THEME_STORAGE_KEY, isThemeType, defaultTheme);
+    return readStored(STORAGE_KEY, isThemeType, legacy === THEMES.dark ? defaultTheme : legacy);
+  });
   const currentFx = fxOf(currentTheme);
   const [currentDensity, setCurrentDensity] = useState<DensityType>(() => {
     const legacy = readStored(LEGACY_SIZE_STORAGE_KEY, (value): value is 'small' | 'large' =>
@@ -190,14 +196,14 @@ export function useThemeSafe(): ThemeContextValue | null {
 }
 
 // True for the monochrome themes (Dark, Light): decorative colour (tab, tile,
-// chip and chart hues) turns neutral. Falls back to the default theme (Dark).
+// chip and chart hues) turns neutral. Falls back to the default theme (Vision).
 export function useIsMono(): boolean {
-  return isMonoTheme(useContext(ThemeContext)?.currentTheme ?? THEMES.dark);
+  return isMonoTheme(useContext(ThemeContext)?.currentTheme ?? THEMES.vision);
 }
 
 // Convenience: true for the flat themes (all but Vision). Used by the heavy
-// pages to drop inline + imperative effects (glow/blur). Falls back to true
-// (the default theme is flat) if used outside a provider.
+// pages to drop inline + imperative effects (glow/blur). Falls back to false
+// (the default theme is Vision) if used outside a provider.
 export function useIsFlat(): boolean {
-  return (useContext(ThemeContext)?.currentFx ?? 'flat') === 'flat';
+  return (useContext(ThemeContext)?.currentFx ?? 'rich') === 'flat';
 }

@@ -70,7 +70,7 @@ function ThemedApp() {
 function Root() {
   return (
     <StrictMode>
-      <ThemeProvider defaultTheme={THEMES.dark}>
+      <ThemeProvider defaultTheme={THEMES.vision}>
         <ThemedApp />
       </ThemeProvider>
     </StrictMode>

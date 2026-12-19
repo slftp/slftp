@@ -8,13 +8,14 @@
   </head>
   <body>
     <script>
-      // Applies the saved theme and size before the first paint, so a Light, Graphite
-      // or Vision visit does not flash Dark while the app loads. Mirrors
+      // Applies the saved theme and size before the first paint, so the page does not
+      // flash another theme while the app loads. Mirrors
       // ThemeContext and themes/index.ts: keep the theme keys in sync.
       (function () {
         try {
-          var theme = localStorage.getItem('slftp-webui-theme');
-          if (['dark', 'light', 'minimal', 'vision'].indexOf(theme) < 0) theme = 'dark';
+          var legacy = localStorage.getItem('slftp-webui-theme');
+          var theme = localStorage.getItem('slftp-webui-theme-v2') || (legacy === 'dark' ? null : legacy);
+          if (['dark', 'light', 'minimal', 'vision'].indexOf(theme) < 0) theme = 'vision';
           var body = document.body;
           body.setAttribute('data-theme', theme);
           body.setAttribute('data-fx', theme === 'vision' ? 'rich' : 'flat');
