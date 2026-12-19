@@ -6,6 +6,8 @@ import { SortableTh } from '../_shared/SortableTh';
 import { SpeedInfo } from '../_shared/SpeedInfo';
 import { useMediaQuery } from '@mantine/hooks';
 import { useRowLight } from '../_shared/useRowLight';
+import { Motion } from '../../components/motion/Motion';
+import { motionName } from '../../components/motion/useFancyMotion';
 import type { SortDir, SortState } from '../_shared/sortA11y';
 import { GLASS_TOOLTIP_STYLES } from '../../components/tooltip';
 import { releaseDuration } from './raceAggregate';
@@ -110,7 +112,9 @@ export function ReleaseList({
                         onClick={(e) => { e.stopPropagation(); onOpen(r.Release); }}
                         aria-label={`Open ${r.Release}`}
                       >
+                        <Motion name={motionName('rel', r.Release)} default="none" share="cb-move">
                           <span><BreakableName name={r.Release} /></span>
+                        </Motion>
                       </button>
                     </Table.Td>
                     <Table.Td>{started(r)}</Table.Td>
@@ -149,7 +153,9 @@ export function ReleaseList({
                   onClick={() => onOpen(r.Release)} onKeyDown={onKey}
                 >
                   <div className="ra-card-head">
+                    <Motion name={motionName('rel', r.Release)} default="none" share="cb-move">
                       <span className="ra-card-name"><BreakableName name={r.Release} /></span>
+                    </Motion>
                     <IconChevronRight size={16} aria-hidden="true" style={{ opacity: 0.5, flexShrink: 0 }} />
                   </div>
                   <div className="ra-card-meta">

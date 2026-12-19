@@ -15,7 +15,8 @@ import './Races.css';
 export function SectionBadge({ section }: { section?: string }) {
   const values = splitSections(section);
   if (!values.length) return <span className="ra-section" data-empty="true">No section</span>;
-  return <>{values.map((value) => <span key={value} className="ra-section" style={{ '--ra-hue': sectionHue(value) } as CSSProperties}>{value}</span>)}</>;
+  const badges = values.map((value) => <span key={value} className="ra-section" style={{ '--ra-hue': sectionHue(value) } as CSSProperties}>{value}</span>);
+  return badges.length > 1 ? <span className="ra-sections">{badges}</span> : badges[0];
 }
 
 // Site name in its view colour; fixed width and monospace so routes line up in columns.

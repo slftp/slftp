@@ -1,0 +1,79 @@
+/* View transition classes for <Motion> (Vision only, see Motion.tsx).
+   React cancels the root transition, so only these named parts move; the
+   rest of the page updates at once. */
+
+/* Page content when the tab or the view inside a tab changes: the old view
+   fades away, the new one rises in. */
+/* The frame around the page already has its new size (React leaves
+   everything unnamed live), so the group takes the new geometry at once
+   instead of morphing the height, and clips the taller of the two views. */
+::view-transition-group(.cb-page) {
+  animation: none;
+  overflow: clip;
+}
+::view-transition-old(.cb-page) {
+  animation: cb-page-out 120ms ease-in both;
+}
+::view-transition-new(.cb-page) {
+  animation: cb-page-in 340ms cubic-bezier(0.2, 0, 0, 1) 60ms both;
+}
+@keyframes cb-page-out {
+  to { opacity: 0; transform: translateY(-6px); }
+}
+@keyframes cb-page-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.995); }
+}
+
+/* An element that travels to its new place (a release name into the page
+   title, a row while the list is sorted again). */
+::view-transition-group(.cb-move) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.25, 0.9, 0.3, 1);
+}
+::view-transition-old(.cb-move),
+::view-transition-new(.cb-move) {
+  animation-duration: 380ms;
+  height: 100%;
+}
+
+/* Rows that leave or join a filtered list. */
+::view-transition-old(.cb-row-out) {
+  animation: cb-row-out 180ms ease-in both;
+}
+::view-transition-new(.cb-row-in) {
+  animation: cb-row-in 260ms cubic-bezier(0.2, 0, 0, 1) 80ms both;
+}
+@keyframes cb-row-out {
+  to { opacity: 0; transform: scale(0.98); }
+}
+@keyframes cb-row-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+/* The tab bar stays live through a page transition: as part of the root it
+   showed the old tab's highlight under the gliding one (WorkspaceTabBar) until
+   the transition ended. Its own name lifts it out of the root snapshot, with
+   no old image and no animation. Not during a theme change, which reveals
+   the whole page at once (html[data-theme-switch], index.css). */
+html:not([data-theme-switch]) body[data-fx='rich'] .workspace-tabbar {
+  view-transition-name: workspace-tabbar;
+}
+::view-transition-group(workspace-tabbar),
+::view-transition-new(workspace-tabbar) {
+  animation: none;
+}
+::view-transition-old(workspace-tabbar) {
+  display: none;
+}
+
+/* The workspace pages rise in once, when the area opens. `backwards` leaves no
+   transform behind once the entrance is over. */
+@keyframes workspace-appear {
+  from { opacity: 0; transform: translateY(20px); }
+}
+body[data-fx='rich'] .workspace-enter {
+  animation: workspace-appear 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-fx='rich'] .workspace-enter { animation: none; }
+}

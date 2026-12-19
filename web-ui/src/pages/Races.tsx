@@ -6,6 +6,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { QueryError } from './_shared/QueryError';
 import { BreakableName } from './_shared/BreakableName';
+import { Motion } from '../components/motion/Motion';
+import { motionName } from '../components/motion/useFancyMotion';
 import { StatsSkeleton } from './_shared/StatsSkeleton';
 import type { SortDir, SortState } from './_shared/sortA11y';
 import { GLASS_TOOLTIP_STYLES, INFO_TOOLTIP_EVENTS } from '../components/tooltip';
@@ -144,7 +146,12 @@ export function Races() {
           </Tooltip>
         )}
         subtitle={isReleaseView
-          ? <Text component="span" fw="var(--fw-bold)" className="ra-subtitle-release" tabIndex={-1}><BreakableName name={release} /></Text>
+          ? (
+            // The release name travels from its row up into the title (Vision).
+            <Motion name={motionName('rel', release)} default="none" share="cb-move">
+              <Text component="span" fw="var(--fw-bold)" className="ra-subtitle-release" tabIndex={-1}><BreakableName name={release} /></Text>
+            </Motion>
+          )
           : 'Releases, routes and speeds of past races'}
         actions={(
           <Group gap="sm" wrap="wrap">

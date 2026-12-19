@@ -135,6 +135,9 @@ export function WorkspaceTabBar({ tabs, activeTab, onChange }: {
     });
     observer.observe(viewport);
     if (content) observer.observe(content);
+    // A web font can move the tabs without resizing the bar.
+    Object.values(tabRefs.current).forEach((tab) => { if (tab) observer.observe(tab); });
+    void document.fonts?.ready.then(() => placeRef.current(false));
     viewport.addEventListener('scroll', updateTabScroll, { passive: true });
     updateTabScroll();
     return () => {

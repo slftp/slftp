@@ -24,6 +24,8 @@ import { clearApiToken } from '../api/client';
 import { isCbftpEnabled } from '../api/cbftpClient';
 import { AutoSwitch } from './AutoSwitch';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
+import { Motion } from './motion/Motion';
+import { LOCAL_MOTION } from './motion/useFancyMotion';
 import { workspaceTabs } from './workspaceTabs';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { useState, useEffect, type CSSProperties, type ReactNode } from 'react';
@@ -318,18 +320,24 @@ export function Layout() {
 
       {/* Main Content */}
       <AppShell.Main>
-        {workspaceTab ? (
-          <Box style={{ minWidth: 0 }}>
+        {/* One structure for all pages, so the page boundary stays mounted and
+            every navigation animates (Vision). */}
+        <Box className={workspaceTab ? 'workspace-enter' : undefined} style={{ minWidth: 0 }}>
+          {workspaceTab && (
             <WorkspaceTabBar tabs={workspaceTabs} activeTab={workspaceTab.id} onChange={(id) => {
               const next = workspaceTabs.find((tab) => tab.id === id);
               // the active tab leads back to its start page when a sub-page is open
               if (next && (id !== workspaceTab.id || location.pathname !== next.to)) navigate(next.to);
             }} />
-            <div role="tabpanel" id={`workspace-tabs-panel-${workspaceTab.id}`} aria-labelledby={`workspace-tabs-tab-${workspaceTab.id}`}>
-              <Outlet />
-            </div>
-          </Box>
-        ) : <Outlet />}
+          )}
+          <div {...(workspaceTab && { role: 'tabpanel', id: `workspace-tabs-panel-${workspaceTab.id}`, 'aria-labelledby': `workspace-tabs-tab-${workspaceTab.id}` })}>
+            <Motion name="page-content" default="none" update={{ [LOCAL_MOTION]: 'none', default: 'cb-page' }}>
+              <div>
+                <Outlet />
+              </div>
+            </Motion>
+          </div>
+        </Box>
       </AppShell.Main>
     </AppShell>
   );
