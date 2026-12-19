@@ -1,6 +1,6 @@
 import { Badge, Group, Stack, Text, TextInput } from '@mantine/core';
 import { IconLock, IconSearch } from '@tabler/icons-react';
-import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { RouteEntry } from '../api/client';
 import './NativeRouteGrid.css';
 
@@ -11,6 +11,14 @@ interface NativeRouteGridProps {
   disabled?: boolean;
   onSelect: (source: string, dest: string, route: RouteEntry | undefined) => void;
 }
+
+// Cells grow with the free space: as wide as the card allows and low enough that
+// the whole matrix fits the window. Below CELL_MIN it scrolls instead.
+const CELL_MIN = 18;
+const CELL_MAX = 56;
+const GAP = 3.2;
+// Info line and page padding under the matrix.
+const BELOW = 72;
 
 const arrowSteps: Record<string, [number, number]> = {
   ArrowUp: [-1, 0],
@@ -52,6 +60,33 @@ export function NativeRouteGrid({ siteNames, routes, unavailableSources, disable
     !unavailableSources?.has(name) && destinations.some(dest => dest !== name));
   const firstDest = destinations.findIndex(name => name !== sources[firstSource]);
 
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const rowCount = sources.length;
+  const colCount = destinations.length;
+
+  useLayoutEffect(() => {
+    const wrap = scrollRef.current;
+    const table = tableRef.current;
+    if (!wrap || !table || !rowCount || !colCount) return;
+    const fit = () => {
+      const rowHead = table.tBodies[0]?.querySelector<HTMLElement>('th')?.offsetWidth ?? 0;
+      const outCol = table.tHead?.querySelector<HTMLElement>('th:last-child')?.offsetWidth ?? 0;
+      const head = table.tHead?.offsetHeight ?? 0;
+      const foot = table.tFoot?.offsetHeight ?? 0;
+      const byWidth = (wrap.clientWidth - rowHead - outCol - GAP * (colCount + 3) - 8) / colCount;
+      const top = wrap.getBoundingClientRect().top + window.scrollY;
+      const byHeight = (window.innerHeight - top - BELOW - head - foot - GAP * (rowCount + 3) - 10) / rowCount;
+      const size = Math.max(CELL_MIN, Math.min(CELL_MAX, Math.floor(Math.min(byWidth, byHeight))));
+      table.style.setProperty('--cell-size', `${size}px`);
+      table.dataset.size = size < 28 ? 'sm' : 'lg';
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(wrap);
+    window.addEventListener('resize', fit);
+    return () => { observer.disconnect(); window.removeEventListener('resize', fit); };
+  }, [rowCount, colCount]);
+
   function highlight(button?: HTMLButtonElement) {
     for (const element of highlighted.current) element.removeAttribute('data-highlight');
     highlighted.current = [];
@@ -90,36 +125,34 @@ export function NativeRouteGrid({ siteNames, routes, unavailableSources, disable
   }
 
   return (
-    <Stack gap="sm">
-      <Group>
-        <TextInput label="From site" placeholder="Filter sources" value={sourceFilter}
-          leftSection={<IconSearch size="1rem" />} onChange={event => {
+    <Stack gap="xs">
+      <Group gap="sm">
+        <TextInput size="xs" aria-label="Filter source sites" placeholder="From site" value={sourceFilter}
+          leftSection={<IconSearch size="0.9rem" />} onChange={event => {
             setFocusedRoute(null);
             highlight();
             setSourceFilter(event.currentTarget.value);
           }} />
-        <TextInput label="To site" placeholder="Filter destinations" value={destFilter}
-          leftSection={<IconSearch size="1rem" />} onChange={event => {
+        <TextInput size="xs" aria-label="Filter destination sites" placeholder="To site" value={destFilter}
+          leftSection={<IconSearch size="0.9rem" />} onChange={event => {
             setFocusedRoute(null);
             highlight();
             setDestFilter(event.currentTarget.value);
           }} />
-      </Group>
-      <Group gap="xs" aria-label="Route matrix legend">
-        <Badge variant="light" color="teal">Speed 8–9</Badge>
-        <Badge variant="light" color="blue">Speed 5–7</Badge>
-        <Badge variant="light" color="yellow">Speed 3–4</Badge>
-        <Badge variant="light" color="red">Speed 1–2</Badge>
-        <Text size="xs" c="dimmed">– no route · ? unavailable · A affil only · N no affil</Text>
-        <Text size="xs" c="dimmed"><IconLock size="0.8rem" /> locked</Text>
+        <Group gap={6} aria-label="Route matrix legend">
+          <Badge variant="light" color="teal" size="sm">Speed 8–9</Badge>
+          <Badge variant="light" color="blue" size="sm">5–7</Badge>
+          <Badge variant="light" color="yellow" size="sm">3–4</Badge>
+          <Badge variant="light" color="red" size="sm">1–2</Badge>
+          <Text size="xs" c="dimmed">– no route · ? unavailable · A affil only · N no affil · <IconLock size="0.8rem" /> locked</Text>
+        </Group>
       </Group>
       {sources.length && destinations.length ? (
-        <div className="native-route-scroll">
+        <div className="native-route-scroll" ref={scrollRef}>
           <table
             ref={tableRef}
             className="native-route-grid"
             aria-label="Route matrix, sources in rows and destinations in columns"
-            style={{ '--route-columns': destinations.length } as CSSProperties}
             onKeyDown={moveFocus}
             onPointerOver={event => {
               const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-row]');

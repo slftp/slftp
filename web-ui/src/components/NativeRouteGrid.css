@@ -2,14 +2,13 @@
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--mantine-radius-md);
-  container-type: inline-size;
-  max-height: 70vh;
+  max-height: 80vh;
   overflow: auto;
   scrollbar-gutter: stable;
 }
 
 .native-route-grid {
-  --cell-size: clamp(2rem, calc((100cqw - 10rem) / var(--route-columns) - .25rem), 3.5rem);
+  --cell-size: 28px;
   border-collapse: separate;
   border-spacing: .2rem;
   color: var(--text-primary);
@@ -55,7 +54,7 @@
   display: block;
   max-width: 9rem;
   overflow: hidden;
-  padding: .3rem .6rem;
+  padding: 0 .6rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -131,6 +130,10 @@ button.native-route-cell[aria-disabled='true'] {
   position: absolute;
   right: .15rem;
 }
+
+.native-route-grid[data-size='sm'] { font-size: .65rem; }
+.native-route-grid[data-size='sm'] .native-route-flags { bottom: 0; font-size: .4rem; right: 1px; }
+.native-route-grid[data-size='sm'] .native-route-flags svg { height: .45rem; width: .45rem; }
 
 .native-route-count {
   color: var(--text-secondary);

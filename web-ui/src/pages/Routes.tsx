@@ -7,6 +7,7 @@ import { apiClient } from '../api/client';
 import type { Site, RouteEntry } from '../api/client';
 import { notifications } from '@mantine/notifications';
 import { NativeRouteGrid } from '../components/NativeRouteGrid';
+import { NativeRouteDialog } from '../components/NativeRouteDialog';
 
 import { canRestoreRoute, parseRouteEntry, parseRouteImport, previewRouteChanges, routeExpectation, routeLabel, routeState, runRouteChanges, type RouteChange } from './routeChanges';
 
@@ -168,49 +169,6 @@ function RouteChip({
 }
 
 type SelectRoute = (source: string, dest: string, route: RouteEntry | undefined) => void;
-
-function RouteEditor({ change, writer, onClose }: { change: RouteChange; writer: RouteWriter; onClose: () => void }) {
-  const { before, source, dest } = change;
-  const [speed, setSpeed] = useState<number | ''>(before?.speed ?? 5);
-  const [locked, setLocked] = useState(!!before?.locked);
-  const [affilOnly, setAffilOnly] = useState(!!before?.affil_only);
-  const [noAffil, setNoAffil] = useState(!!before?.no_affil);
-  const canSave = speed !== '' && Number.isInteger(speed) && speed >= 1 && speed <= 9 && !(affilOnly && noAffil);
-
-  const save = () => {
-    if (!canSave) return;
-    writer.write({
-      title: before ? 'Route updated' : 'Route created',
-      changes: [{ ...change, after: { dest, speed, locked, affil_only: affilOnly, no_affil: noAffil } }],
-    });
-    onClose();
-  };
-
-  const remove = () => {
-    writer.write({ title: 'Route deleted', changes: [{ ...change, after: undefined }] });
-    onClose();
-  };
-
-  return (
-    <Modal opened onClose={onClose} title={`${before ? 'Edit' : 'Create'} route · ${source} → ${dest}`} centered>
-      <Stack gap="md">
-        <NumberInput label="Speed (1–9)" value={speed} onChange={(value) => setSpeed(typeof value === 'number' ? value : '')} min={1} max={9} allowDecimal={false} />
-        <Checkbox label="Locked" checked={locked} onChange={(event) => setLocked(event.currentTarget.checked)} description="Prevent automatic speed changes" />
-        <Checkbox label="Affil Only" checked={affilOnly} onChange={(event) => setAffilOnly(event.currentTarget.checked)} description="Use for affiliated releases only" />
-        <Checkbox label="No Affil" checked={noAffil} onChange={(event) => setNoAffil(event.currentTarget.checked)} description="Exclude affiliated releases" />
-        {affilOnly && noAffil && <Text size="sm" c="red">Choose one affiliation flag.</Text>}
-        {!canRestoreRoute(before) && <Text size="sm" c="dimmed">The API cannot restore this route’s current settings after a change.</Text>}
-        <Group justify="space-between">
-          {before && <Button variant="light" color="red" disabled={writer.writing} onClick={remove}>Delete route</Button>}
-          <Group ml="auto">
-            <Button variant="default" onClick={onClose}>Cancel</Button>
-            <Button disabled={writer.writing || !canSave} onClick={save}>Save</Button>
-          </Group>
-        </Group>
-      </Stack>
-    </Modal>
-  );
-}
 
 function IncomingRoutesList({ destSite, quickSpeed, allRoutes, writer, onSelect }: { destSite: string; quickSpeed: number; allRoutes: Map<string, RouteEntry[]>; writer: RouteWriter; onSelect: SelectRoute }) {
   // Filter incoming routes from the pre-loaded map
@@ -492,6 +450,15 @@ export function Routes() {
     <Stack gap="md">
       <PageHeader tab="routes" title="Routes" actions={(
         <Group gap="xs">
+            <SegmentedControl
+              value={viewMode}
+              onChange={setViewMode}
+              data={[
+                { label: 'Bulk Operations', value: 'bulk' },
+                { label: 'Route Matrix', value: 'matrix' },
+                { label: 'Site View', value: 'sites' },
+              ]}
+            />
             <Button
               variant="default"
               size="sm"
@@ -518,19 +485,17 @@ export function Routes() {
             </FileButton>
           </Group>
       )} />
-      <Group justify="flex-end">
-        <SegmentedControl
-          value={viewMode}
-          onChange={setViewMode}
-          data={[
-            { label: 'Bulk Operations', value: 'bulk' },
-            { label: 'Route Matrix', value: 'matrix' },
-            { label: 'Site View', value: 'sites' },
-          ]}
+      {editing && (
+        <NativeRouteDialog
+          change={editing}
+          back={allRoutesMap?.has(editing.dest)
+            ? { route: allRoutesMap.get(editing.dest)?.find((route) => route.dest.toUpperCase() === editing.source.toUpperCase()) }
+            : undefined}
+          writing={writer.writing}
+          onWrite={(changes, title) => writer.write({ changes, title })}
+          onClose={() => setEditing(null)}
         />
-      </Group>
-
-      {editing && <RouteEditor change={editing} writer={writer} onClose={() => setEditing(null)} />}
+      )}
 
       <Modal opened={!!importPreview} onClose={() => setImportPreview(null)} title="Preview route import" size="lg" centered>
         {importPreview && (
