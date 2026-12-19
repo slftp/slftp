@@ -59,7 +59,8 @@ function useRouteWriter() {
         id,
         title: failures.length ? (isUndo ? 'Route undo incomplete' : 'Route changes incomplete') : title,
         color: failures.length ? 'red' : 'teal',
-        autoClose: canUndo ? false : 10000,
+        // failures stay until dismissed; otherwise leave enough time to reach Undo
+        autoClose: failures.length ? false : canUndo ? 10000 : 5000,
         message: (
           <Stack gap={6} align="flex-start">
             <Text size="sm">{confirmed} {isUndo ? 'restored' : 'saved'}, {unchanged} unchanged, {failures.length} failed{remaining > 0 ? `, ${remaining} left to apply` : ''}.</Text>
