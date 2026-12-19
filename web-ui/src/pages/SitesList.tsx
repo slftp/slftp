@@ -1,12 +1,77 @@
 import { PageHeader } from '../components/PageHeader';
-import { Table, Badge, Card, Alert, Loader, Center, Group, ActionIcon, Tooltip, Text, TextInput, Modal, NumberInput, Button, Stack, Switch, Select } from '@mantine/core';
-import { IconSearch, IconRefresh, IconBolt, IconTrash, IconPlus, IconX, IconCoins } from '@tabler/icons-react';
+import { Card, Alert, Loader, Center, Group, ActionIcon, Tooltip, Text, TextInput, Modal, NumberInput, Button, Stack, Switch, Select, SegmentedControl, SimpleGrid, Progress, ScrollArea } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
+import { IconSearch, IconRefresh, IconBolt, IconTrash, IconPlus, IconX, IconCoins, IconServer, IconPlugConnected, IconPlugConnectedX, IconPlugOff, IconAlertTriangle, IconArrowsExchange, IconArrowUp, IconArrowDown } from '@tabler/icons-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import type { Site } from '../api/client';
 import { notifications } from '@mantine/notifications';
+import { Motion } from '../components/motion/Motion';
+import { LiveNumber } from '../components/motion/LiveNumber';
+import { localTransition, rowMotion } from '../components/motion/useFancyMotion';
+import { StatTile } from './_shared/StatTile';
+import { useRowLight } from './_shared/useRowLight';
+import '../components/palette.css';
+import './_shared/RowLight.css';
+import './_sites/Sites.css';
+
+const STATUS_LOOK = {
+  UP: { label: 'Up', tone: 'success', state: 'full', icon: IconPlugConnected },
+  DOWN: { label: 'Down', tone: 'danger', state: 'none', icon: IconPlugConnectedX },
+  DOWN_BY_USER: { label: 'Disabled', tone: 'muted', state: 'disabled', icon: IconPlugOff },
+  UNKNOWN: { label: 'Unknown', tone: 'warning', state: 'unknown', icon: IconAlertTriangle },
+} as const;
+
+const lookOf = (status: string) => STATUS_LOOK[status as keyof typeof STATUS_LOOK] ?? STATUS_LOOK.UNKNOWN;
+
+function StatusChip({ status, size }: { status: string; size: number }) {
+  const look = lookOf(status);
+  return (
+    <span className="st-conn" data-tone={look.tone} data-state={look.state} style={{ width: size, height: size }} title={look.label}>
+      <look.icon size={Math.round(size * 0.55)} aria-hidden="true" />
+    </span>
+  );
+}
+
+function NameBlock({ site }: { site: Site }) {
+  const look = lookOf(site.status);
+  return (
+    <span className="st-name-stack">
+      <Text component={Link} to={`/sites/${encodeURIComponent(site.name)}`} className="st-name-text" data-disabled={look.state === 'disabled'} onClick={(e) => e.stopPropagation()}>
+        {site.name}
+      </Text>
+      <span className="st-name-status" data-tone={look.tone}>
+        {look.label}
+        {site.ircnick?.trim() && <span className="st-match">· {site.ircnick.trim()}</span>}
+      </span>
+    </span>
+  );
+}
+
+function Transfers({ site }: { site: Site }) {
+  return (
+    <span className="st-slots">
+      <span className="st-slot" data-kind="down" title="Active / max downloads">
+        <IconArrowDown size={13} aria-hidden="true" />{site.num_dn ?? 0}/{site.max_dn ?? site.slots ?? 0}
+      </span>
+      <span className="st-slot" data-kind="up" title="Active / max uploads">
+        <IconArrowUp size={13} aria-hidden="true" />{site.num_up ?? 0}/{site.max_up || '-'}
+      </span>
+    </span>
+  );
+}
+
+function FreeSlots({ site }: { site: Site }) {
+  const share = site.slots > 0 ? Math.min(100, (site.freeslots / site.slots) * 100) : 0;
+  return (
+    <Stack gap={4} align="center" miw={72}>
+      <Text size="sm" fw={600} style={{ fontVariantNumeric: 'tabular-nums' }}>{site.freeslots} / {site.slots ?? '-'}</Text>
+      <Progress value={share} size="sm" radius="xl" w={72} color={share > 50 ? 'teal' : share > 0 ? 'yellow' : 'red'} aria-label="Free slots" />
+    </Stack>
+  );
+}
 
 const CREDITS_REFRESH_MS = 60 * 60 * 1000;
 
@@ -21,6 +86,9 @@ type SiteCreditsResponse = {
 
 export function SitesList() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const rowLight = useRowLight();
+  const wide = useMediaQuery('(min-width: 75em)', true, { getInitialValueInEffect: false });
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('name');
@@ -66,19 +134,6 @@ export function SitesList() {
     refetchInterval: 30000,
     refetchOnWindowFocus: false,
   });
-
-  const formatSlots = (site: Site) => {
-    const dn = site.max_dn ?? site.slots ?? 0;
-    const up = site.max_up ?? 0;
-    return `${dn}/${up || '-'}`;
-  };
-
-  const formatActive = (site: Site) => {
-    const dn = site.num_dn ?? 0;
-    const up = site.num_up ?? 0;
-    if (dn === 0 && up === 0) return '0';
-    return `${dn}/${up}`;
-  };
 
   const testSiteMutation = useMutation({
     mutationFn: async (siteName: string) => {
@@ -189,15 +244,6 @@ export function SitesList() {
     });
   };
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'UP': return <Badge color="green">UP</Badge>;
-      case 'DOWN': return <Badge color="red">DOWN</Badge>;
-      case 'DOWN_BY_USER': return <Badge color="gray">DISABLED</Badge>;
-      default: return <Badge color="yellow">{status}</Badge>;
-    }
-  };
-
   const sitesWithoutSlftp = useMemo(() => (
     data?.filter(site => site.name.toLowerCase() !== 'slftp') || []
   ), [data]);
@@ -265,141 +311,172 @@ export function SitesList() {
   if (isLoading) return <Center h={400}><Loader size="xl" /></Center>;
   if (error && !data) return <Alert color="red" title="Error">Could not load sites</Alert>;
 
-	  const rows = filteredSites.map((site) => (
-	    <Table.Tr key={site.name}>
-	      <Table.Td fw={500}>
-        <Text component={Link} to={`/sites/${encodeURIComponent(site.name)}`} fw={600} c="blue">
-            {site.name}
-        </Text>
-	      </Table.Td>
-        <Table.Td>{site.ircnick?.trim() || '-'}</Table.Td>
-	      <Table.Td>{getStatusBadge(site.status)}</Table.Td>
-	      <Table.Td>{site.slots ?? '-'}</Table.Td>
-	      <Table.Td>{formatSlots(site)}</Table.Td>
-	      <Table.Td>{site.freeslots}</Table.Td>
-	      <Table.Td>{formatActive(site)}</Table.Td>
-        <Table.Td>
-          {siteCredits[site.name]?.Ok ? (
-            <Text size="sm">
-              {(siteCredits[site.name].Credits || '-')} ({(siteCredits[site.name].Ratio || '-')})
-            </Text>
-          ) : (
-            <Text size="sm" c="dimmed">-</Text>
-          )}
-        </Table.Td>
-        <Table.Td>
-          {(site.ranklock ?? 0) === 0
-            ? <Badge color="gray" variant="light">Dynamic</Badge>
-            : <Badge color="yellow" variant="light">{site.ranklock}</Badge>
-          }
-        </Table.Td>
-	      <Table.Td>
-	        <Group gap="xs">
-          <Tooltip label="Run BNC Test (!bnctest)">
-            <ActionIcon variant="light" color="blue" onClick={() => testSiteMutation.mutate(site.name)}>
-              <IconBolt size="1rem" />
-            </ActionIcon>
-          </Tooltip>
-          <Tooltip label="Fetch credits/ratio (SITE STAT)">
-            <ActionIcon
-              variant="light"
-              color="grape"
-              loading={creditsLoadingSite === site.name}
-              onClick={() => fetchCreditsMutation.mutate(site.name)}
-            >
-              <IconCoins size="1rem" />
-            </ActionIcon>
-          </Tooltip>
-          <Tooltip label="Kill ghost connections">
-            <ActionIcon variant="light" color="orange" onClick={() => ghostMutation.mutate(site.name)}>
-              <IconTrash size="1rem" />
-            </ActionIcon>
-          </Tooltip>
-          <Tooltip label="Delete site">
-            <ActionIcon variant="light" color="red" onClick={() => {
-              setSiteToDelete(site.name);
-              setDeleteSiteModalOpened(true);
-            }}>
-              <IconX size="1rem" />
-            </ActionIcon>
-          </Tooltip>
-        </Group>
-      </Table.Td>
-    </Table.Tr>
-  ));
+  const count = (status: Site['status']) => sitesWithoutSlftp.filter((site) => site.status === status).length;
+  const counts = { up: count('UP'), down: count('DOWN'), disabled: count('DOWN_BY_USER'), unknown: count('UNKNOWN') };
+  const transfers = sitesWithoutSlftp.reduce((sum, site) => sum + (site.num_dn ?? 0) + (site.num_up ?? 0), 0);
+  const freeSlots = sitesWithoutSlftp.reduce((sum, site) => sum + (site.freeslots ?? 0), 0);
+
+  const segment = (value: string, label: string, amount: number, danger = false) => ({
+    value,
+    label: <span className="st-seg-label">{label} <span className="st-seg-count" data-tone={danger ? 'danger' : undefined}>{amount}</span></span>,
+  });
+
+  const credits = (name: string) => (siteCredits[name]?.Ok ? (
+    <span className="st-credits">
+      <span className="st-credits-value">{siteCredits[name].Credits || '-'}</span>
+      <span className="st-credits-ratio">{siteCredits[name].Ratio || '-'}</span>
+    </span>
+  ) : <Text size="sm" c="dimmed">-</Text>);
+
+  const rank = (site: Site) => ((site.ranklock ?? 0) === 0
+    ? <span className="st-badge" data-tone="neutral">Dynamic</span>
+    : <span className="st-badge" data-tone="warning">{site.ranklock}</span>);
+
+  const actions = (site: Site) => (
+    <Group gap="xs" wrap="nowrap" justify="flex-end" onClick={(e) => e.stopPropagation()}>
+      <Tooltip label="Run BNC Test (!bnctest)">
+        <ActionIcon aria-label={`Run BNC test on ${site.name}`} variant="light" color="blue" onClick={() => testSiteMutation.mutate(site.name)}>
+          <IconBolt size="1rem" />
+        </ActionIcon>
+      </Tooltip>
+      <Tooltip label="Fetch credits/ratio (SITE STAT)">
+        <ActionIcon
+          aria-label={`Fetch credits of ${site.name}`}
+          variant="light"
+          color="grape"
+          loading={creditsLoadingSite === site.name}
+          onClick={() => fetchCreditsMutation.mutate(site.name)}
+        >
+          <IconCoins size="1rem" />
+        </ActionIcon>
+      </Tooltip>
+      <Tooltip label="Kill ghost connections">
+        <ActionIcon aria-label={`Kill ghost connections of ${site.name}`} variant="light" color="orange" onClick={() => ghostMutation.mutate(site.name)}>
+          <IconTrash size="1rem" />
+        </ActionIcon>
+      </Tooltip>
+      <Tooltip label="Delete site">
+        <ActionIcon aria-label={`Delete ${site.name}`} variant="light" color="red" onClick={() => {
+          setSiteToDelete(site.name);
+          setDeleteSiteModalOpened(true);
+        }}>
+          <IconX size="1rem" />
+        </ActionIcon>
+      </Tooltip>
+    </Group>
+  );
+
+  const open = (name: string) => navigate(`/sites/${encodeURIComponent(name)}`);
+  const empty = <Text c="dimmed" ta="center" py="xl">No sites found</Text>;
 
   return (
-    <Card shadow="sm" padding="lg" radius="md" withBorder>
+    <Stack gap="md">
       <PageHeader tab="sites" title="Sites" actions={(
-        <Button leftSection={<IconPlus size="1rem" />} onClick={() => setAddSiteModalOpened(true)}>
+        <Button className="hover-lift glow-btn" leftSection={<IconPlus size="1rem" />} onClick={() => setAddSiteModalOpened(true)}>
           Add Site
         </Button>
       )} />
-      <Group mt="md" mb="md">
-        <Group>
-           <TextInput
-             aria-label="Search sites"
-             placeholder="Search site..."
-             leftSection={<IconSearch size="0.9rem"/>}
-             value={search}
-             onChange={(e) => setSearch(e.currentTarget.value)}
-           />
-           <Select
-             aria-label="Filter by status"
-             value={statusFilter}
-             onChange={(value) => setStatusFilter(value ?? 'all')}
-             data={[
-               { value: 'all', label: 'All statuses' },
-               { value: 'UP', label: 'Up' },
-               { value: 'DOWN', label: 'Down' },
-               { value: 'DOWN_BY_USER', label: 'Disabled' },
-               { value: 'UNKNOWN', label: 'Unknown' },
-             ]}
-           />
-           <Select
-             aria-label="Sort sites"
-             value={sortBy}
-             onChange={(value) => setSortBy(value ?? 'name')}
-             data={[
-               { value: 'name', label: 'Sort by name' },
-               { value: 'status', label: 'Sort by status' },
-               { value: 'active', label: 'Most active transfers' },
-               { value: 'free', label: 'Most free slots' },
-             ]}
-           />
-           <ActionIcon aria-label="Refresh sites" variant="outline" onClick={() => queryClient.invalidateQueries({ queryKey: ['sites'] })}>
-             <IconRefresh size="1.1rem" />
-           </ActionIcon>
+
+      <SimpleGrid cols={{ base: 2, md: 4 }} spacing="md">
+        <StatTile label="Sites" icon={IconServer} color="#3b82f6" value={<LiveNumber value={sitesWithoutSlftp.length} />} sub="configured" />
+        <StatTile label="Online" icon={IconPlugConnected} color="#10b981" value={<LiveNumber value={counts.up} />} sub={`${counts.disabled} disabled`} />
+        <StatTile label="Down" icon={IconPlugConnectedX} color="#ef4444" value={<LiveNumber value={counts.down} />} sub={counts.unknown ? `${counts.unknown} unknown` : 'sites not reachable'} />
+        <StatTile label="Active transfers" icon={IconArrowsExchange} color="#22d3ee" value={<LiveNumber value={transfers} />} sub={`${freeSlots.toLocaleString()} free slots`} />
+      </SimpleGrid>
+
+      <Card radius="lg" p="md" className="vision-card st-form">
+        <Group gap="sm" align="center" wrap="wrap">
+          <TextInput
+            aria-label="Search sites"
+            placeholder="Search site..."
+            leftSection={<IconSearch size="0.9rem" />}
+            value={search}
+            onChange={(e) => setSearch(e.currentTarget.value)}
+            style={{ flex: '1 1 220px' }}
+          />
+          <SegmentedControl
+            aria-label="Filter by status"
+            className="st-seg"
+            value={statusFilter}
+            onChange={(value) => localTransition(() => setStatusFilter(value))}
+            data={[
+              segment('all', 'All', sitesWithoutSlftp.length),
+              segment('UP', 'Up', counts.up),
+              segment('DOWN', 'Down', counts.down, counts.down > 0),
+              segment('DOWN_BY_USER', 'Disabled', counts.disabled),
+              ...(counts.unknown || statusFilter === 'UNKNOWN' ? [segment('UNKNOWN', 'Unknown', counts.unknown)] : []),
+            ]}
+          />
+          <Select
+            aria-label="Sort sites"
+            value={sortBy}
+            allowDeselect={false}
+            onChange={(value) => localTransition(() => setSortBy(value ?? 'name'))}
+            data={[
+              { value: 'name', label: 'Sort by name' },
+              { value: 'status', label: 'Sort by status' },
+              { value: 'active', label: 'Most active transfers' },
+              { value: 'free', label: 'Most free slots' },
+            ]}
+          />
+          <ActionIcon aria-label="Refresh sites" variant="light" size="lg" onClick={() => queryClient.invalidateQueries({ queryKey: ['sites'] })}>
+            <IconRefresh size="1.1rem" />
+          </ActionIcon>
         </Group>
-      </Group>
+      </Card>
 
       {error && (
-        <Alert color="yellow" mb="md">Could not refresh sites. Showing the last loaded list.</Alert>
+        <Alert color="yellow">Could not refresh sites. Showing the last loaded list.</Alert>
       )}
 
-      <Table.ScrollContainer minWidth={750} maxHeight="65vh">
-        <Table highlightOnHover stickyHeader>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Name</Table.Th>
-              <Table.Th>IRC Nick</Table.Th>
-              <Table.Th>Status</Table.Th>
-              <Table.Th>Slots</Table.Th>
-              <Table.Th>Max DN/UP</Table.Th>
-              <Table.Th>Free Slots</Table.Th>
-              <Table.Th>Active DN/UP</Table.Th>
-              <Table.Th>Credits (Ratio)</Table.Th>
-              <Table.Th>Rank</Table.Th>
-              <Table.Th>Actions</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>{rows}</Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-    
-    {filteredSites.length === 0 && (
-      <Text c="dimmed" ta="center" py="xl">No sites found</Text>
-    )}
+      {wide ? (
+        <Card radius="lg" p={0} className="vision-card">
+          {filteredSites.length === 0 ? empty : (
+            <ScrollArea>
+              <table className="st-table">
+                <thead>
+                  <tr>
+                    <th className="st-col-name">Site</th>
+                    <th className="st-center">Transfers</th>
+                    <th className="st-center">Free slots</th>
+                    <th className="st-center">Credits (ratio)</th>
+                    <th className="st-center">Rank</th>
+                    <th className="st-right st-col-actions"><span className="st-sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredSites.map((site) => (
+                    <Motion key={site.name} {...rowMotion('site', site.name)}>
+                      <tr className="st-row rl-row" style={{ cursor: 'pointer', opacity: site.status === 'DOWN_BY_USER' ? 0.72 : undefined }} onClick={() => open(site.name)} {...rowLight}>
+                        <td className="st-col-name"><div className="st-name"><StatusChip status={site.status} size={36} /><NameBlock site={site} /></div></td>
+                        <td className="st-center"><Transfers site={site} /></td>
+                        <td className="st-center"><FreeSlots site={site} /></td>
+                        <td className="st-center st-col-credits">{credits(site.name)}</td>
+                        <td className="st-center">{rank(site)}</td>
+                        <td className="st-right st-col-actions">{actions(site)}</td>
+                      </tr>
+                    </Motion>
+                  ))}
+                </tbody>
+              </table>
+            </ScrollArea>
+          )}
+        </Card>
+      ) : (
+        <div className="st-cards">
+          {filteredSites.length === 0 ? <Card radius="lg" p="xl" className="vision-card st-cards-empty">{empty}</Card> : filteredSites.map((site) => (
+            <Motion key={site.name} {...rowMotion('site', site.name)}>
+              <Card radius="md" p="sm" className="vision-card st-card" data-disabled={site.status === 'DOWN_BY_USER' || undefined} style={{ cursor: 'pointer' }} onClick={() => open(site.name)}>
+                <Stack gap={10}>
+                  <div className="st-card-head"><StatusChip status={site.status} size={32} /><NameBlock site={site} />{credits(site.name)}</div>
+                  <div className="st-card-tags"><Transfers site={site} />{rank(site)}</div>
+                  <div className="st-card-stats"><FreeSlots site={site} />{actions(site)}</div>
+                </Stack>
+              </Card>
+            </Motion>
+          ))}
+        </div>
+      )}
 
     <Modal
       opened={addSiteModalOpened}
@@ -505,6 +582,6 @@ export function SitesList() {
         </Group>
       </Stack>
     </Modal>
-  </Card>
+  </Stack>
   );
 }
