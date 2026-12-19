@@ -65,6 +65,11 @@
     {#} Web UI: precatcher mapping preview only evaluates lines in [mappings]
     {#} Race history shows all sections of a release instead of only one
     {#} Recent race activity is ordered by transfer record instead of first file capture time
+    {^} Web UI: Vision is the default theme; a saved "dark" choice is replaced once
+    {^} Web UI: pages look and animate like the cbftp Web UI, with richer Statistics, Issues and Races
+    {+} Statistics record transfer speeds and slow kicks
+    {#} irc_timeout drops a silent IRC connection again; keepalive writes no longer reset it
+    {#} Watchdog no longer reports an IRC thread as stalled while it waits for ZNC
 
 --=============================( SLFTP v1.5.11 )==================================-
     {^} Switch IMDb lookups to the IMDb GraphQL API
