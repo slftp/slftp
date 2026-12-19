@@ -1,5 +1,6 @@
-import { Card, Title, Table, Loader, Center, Tabs, Badge, Button, Group, Text, ActionIcon, Tooltip, Stack, TextInput, Modal, Select, Textarea, Switch, ScrollArea, MultiSelect } from '@mantine/core';
-import { IconNetwork, IconHash, IconRefresh, IconEdit, IconCheck, IconX, IconPlus, IconTrash, IconFilter, IconFlask, IconSearch, IconListCheck, IconCopy } from '@tabler/icons-react';
+import { Card, Title, Table, Loader, Center, Tabs, Badge, Button, Group, Text, ActionIcon, Tooltip, Stack, TextInput, Modal, Select, Textarea, Switch, ScrollArea, MultiSelect, Paper, ThemeIcon, Divider } from '@mantine/core';
+import { IconNetwork, IconHash, IconRefresh, IconEdit, IconCheck, IconX, IconPlus, IconTrash, IconFilter, IconFlask, IconSearch, IconListCheck, IconCopy, IconMessage2 } from '@tabler/icons-react';
+import { useIsFlat } from '../context/ThemeContext';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { useState, useMemo } from 'react';
 import { apiClient } from '../api/client';
@@ -490,11 +491,11 @@ export function IRC() {
 
   const getStatusBadge = (network: IrcNetwork) => {
     if (network.connected) {
-      return <Badge variant="light" style={{ background: 'rgba(52, 211, 153, 0.25)', border: '1px solid rgba(52, 211, 153, 0.5)', color: '#34d399' }}>Connected</Badge>;
+      return <Badge variant="light" style={{ background: 'color-mix(in srgb, var(--success) 25%, transparent)', border: '1px solid color-mix(in srgb, var(--success) 50%, transparent)', color: '#34d399' }}>Connected</Badge>;
     } else if (network.status.includes('onnect')) {
-      return <Badge variant="light" style={{ background: 'rgba(251, 191, 36, 0.25)', border: '1px solid rgba(251, 191, 36, 0.5)', color: '#fbbf24' }}>Connecting</Badge>;
+      return <Badge variant="light" style={{ background: 'color-mix(in srgb, var(--warning) 25%, transparent)', border: '1px solid color-mix(in srgb, var(--warning) 50%, transparent)', color: '#fbbf24' }}>Connecting</Badge>;
     } else {
-      return <Badge variant="light" style={{ background: 'rgba(248, 113, 113, 0.25)', border: '1px solid rgba(248, 113, 113, 0.5)', color: '#f87171' }}>Disconnected</Badge>;
+      return <Badge variant="light" style={{ background: 'color-mix(in srgb, var(--danger) 25%, transparent)', border: '1px solid color-mix(in srgb, var(--danger) 50%, transparent)', color: '#f87171' }}>Disconnected</Badge>;
     }
   };
 
@@ -1022,9 +1023,27 @@ export function IRC() {
     }
   };
 
+  const isFlat = useIsFlat();
+
   return (
-    <Card shadow="sm" padding="lg" radius="md" withBorder>
-      <Tabs value={activeTab} onChange={(value) => setActiveTab(value || 'networks')}>
+    <Stack gap="md" className="fade-in">
+      <Paper className="vision-card" p="md" radius="md">
+        <Group gap="sm">
+          <ThemeIcon
+            size={38}
+            radius="md"
+            variant={isFlat ? 'light' : 'gradient'}
+            gradient={{ from: 'blue', to: 'cyan', deg: 135 }}
+            className={isFlat ? undefined : 'glow-primary'}
+          >
+            <IconMessage2 size={22} />
+          </ThemeIcon>
+          <Title order={3} className={isFlat ? undefined : 'gradient-text'}>IRC</Title>
+        </Group>
+      </Paper>
+
+      <Paper className="vision-card no-lift" p="sm" radius="md">
+      <Tabs variant="pills" classNames={{ tab: 'pill-tab', list: 'pill-tab-list' }} color="blue" value={activeTab} onChange={(value) => setActiveTab(value || 'networks')}>
         <Tabs.List>
           <Tabs.Tab value="networks" leftSection={<IconNetwork size="1rem" />}>
             Networks
@@ -1042,6 +1061,8 @@ export function IRC() {
             Test
           </Tabs.Tab>
         </Tabs.List>
+
+        <Divider mt="xs" mb="md" />
 
         <Tabs.Panel value="networks" pt="md">
           <Stack gap="md">
@@ -1330,7 +1351,7 @@ export function IRC() {
                       <Table.Td>{rule.netname}</Table.Td>
                       <Table.Td>{rule.channel}</Table.Td>
                       <Table.Td>{rule.botnicks}</Table.Td>
-                      <Table.Td><Badge size="sm">{rule.event}</Badge></Table.Td>
+                      <Table.Td><Text size="sm" ff="monospace" c="dimmed">{rule.event}</Text></Table.Td>
                       <Table.Td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         <Tooltip label={rule.words}>
                           <Text size="sm">{rule.words}</Text>
@@ -1349,7 +1370,7 @@ export function IRC() {
                           </ActionIcon>
                           <ActionIcon
                             variant="light"
-                            color="orange"
+                            color="blue"
                             onClick={() => handleCopyRule(rule)}
                             title="Copy to new entry"
                           >
@@ -1620,8 +1641,8 @@ export function IRC() {
                                 const ok = r.expectedAnnounce && !missingAnnounce && !partial;
 
                                 const rowStyle =
-                                  missingAnnounce ? { backgroundColor: 'rgba(255, 0, 0, 0.08)' } :
-                                  partial ? { backgroundColor: 'rgba(255, 165, 0, 0.08)' } :
+                                  missingAnnounce ? { backgroundColor: 'color-mix(in srgb, var(--danger) 8%, transparent)' } :
+                                  partial ? { backgroundColor: 'color-mix(in srgb, var(--warning) 8%, transparent)' } :
                                   undefined;
 
                                 return (
@@ -2125,7 +2146,7 @@ export function IRC() {
       >
         <Stack gap="md">
           <Text>
-            Are you sure you want to delete network <Text component="span" fw={700} c="red">{networkToDelete}</Text>?
+            Are you sure you want to delete network <Text component="span" fw="var(--fw-bold)" c="red">{networkToDelete}</Text>?
           </Text>
           <Text size="sm" c="dimmed">
             This will remove the network configuration and all associated channels. This action cannot be undone.
@@ -2156,6 +2177,7 @@ export function IRC() {
           </Group>
         </Stack>
       </Modal>
-    </Card>
+      </Paper>
+    </Stack>
   );
 }

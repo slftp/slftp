@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
-import { Title, Group, Button, Grid, Paper, Stack, Text, Badge, Tooltip, Menu, Tabs } from '@mantine/core';
-import { IconArrowRight, IconArrowLeft, IconArrowsExchange, IconDots, IconBolt, IconFolders, IconArrowsLeftRight } from '@tabler/icons-react';
+import { Title, Group, Button, Grid, Paper, Stack, Text, Badge, ThemeIcon, Tooltip, Menu, Tabs } from '@mantine/core';
+import { IconArrowRight, IconArrowLeft, IconArrowsExchange, IconDots, IconBolt, IconFolders, IconArrowsLeftRight, IconFolder } from '@tabler/icons-react';
 import { FileBrowserPane } from './FileBrowserPane';
 import { apiClient } from '../api/client';
+import { useIsFlat } from '../context/ThemeContext';
 import type { FileEntry } from '../api/client';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
@@ -144,25 +145,38 @@ export function FileBrowser() {
     }
   };
 
-  return (
-    <Stack style={{ height: 'calc(100dvh - 60px - 2rem)' }} mih={0} gap="md">
-      <Group justify="space-between" wrap="wrap" gap="sm">
-        <div>
-          <Group gap="xs">
-            <Title order={2}>Browser</Title>
-          </Group>
-          <Text size="sm" c="dimmed">
-            Browse sites and manage files
-          </Text>
-        </div>
-      </Group>
+  const isFlat = useIsFlat();
 
-      <Tabs value={activeTab} onChange={setActiveTab} variant="default">
-        <Tabs.List>
-          <Tabs.Tab value="fxp" leftSection={<IconArrowsLeftRight size={16} />}>FXP</Tabs.Tab>
-          <Tabs.Tab value="browse" leftSection={<IconFolders size={16} />}>Browse</Tabs.Tab>
-        </Tabs.List>
-      </Tabs>
+  return (
+    <Stack style={{ height: 'calc(100dvh - 60px - 2rem)' }} mih={0} gap="md" className="fade-in">
+      <Paper className="vision-card" p="md" radius="md">
+        <Group gap="sm">
+          <ThemeIcon
+            size={38}
+            radius="md"
+            variant={isFlat ? 'light' : 'gradient'}
+            gradient={{ from: 'blue', to: 'cyan', deg: 135 }}
+            className={isFlat ? undefined : 'glow-primary'}
+          >
+            <IconFolder size={22} />
+          </ThemeIcon>
+          <div>
+            <Title order={3} className={isFlat ? undefined : 'gradient-text'}>Browser</Title>
+            <Text size="sm" c="dimmed">
+              Browse sites and manage files
+            </Text>
+          </div>
+        </Group>
+      </Paper>
+
+      <Paper className="vision-card no-lift" p="sm" radius="md">
+        <Tabs variant="pills" classNames={{ tab: 'pill-tab', list: 'pill-tab-list' }} color="blue" value={activeTab} onChange={setActiveTab}>
+          <Tabs.List>
+            <Tabs.Tab value="fxp" leftSection={<IconArrowsLeftRight size={16} />}>FXP</Tabs.Tab>
+            <Tabs.Tab value="browse" leftSection={<IconFolders size={16} />}>Browse</Tabs.Tab>
+          </Tabs.List>
+        </Tabs>
+      </Paper>
 
       <Paper withBorder radius="md" p="sm">
         <Group justify="space-between" wrap="wrap" gap="sm">

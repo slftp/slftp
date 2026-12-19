@@ -1,9 +1,10 @@
-import { Button, Card, Group, Stack, Switch, Title, Loader, Alert, TextInput, Text, Checkbox } from '@mantine/core';
-import { IconRefresh, IconAlertCircle, IconDownload } from '@tabler/icons-react';
+import { Button, Card, Group, Paper, Stack, Switch, ThemeIcon, Title, Loader, Alert, TextInput, Text, Checkbox } from '@mantine/core';
+import { IconRefresh, IconAlertCircle, IconDownload, IconFileText } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState, useRef, useMemo } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import { apiClient } from '../api/client';
+import { useIsFlat } from '../context/ThemeContext';
 
 export function Logs() {
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -67,25 +68,42 @@ export function Logs() {
     }
   }, [rawLogs, filter, useRegex, caseSensitive]);
 
+  const isFlat = useIsFlat();
+
   return (
-    <Stack h="calc(100vh - 100px)">
+    <Stack h="calc(100vh - 100px)" className="fade-in">
+      <Paper className="vision-card" p="md" radius="md">
       <Group justify="space-between" align="center">
-        <Title order={2}>System Logs</Title>
+        <Group gap="sm">
+          <ThemeIcon
+            size={38}
+            radius="md"
+            variant={isFlat ? 'light' : 'gradient'}
+            gradient={{ from: 'blue', to: 'cyan', deg: 135 }}
+            className={isFlat ? undefined : 'glow-primary'}
+          >
+            <IconFileText size={22} />
+          </ThemeIcon>
+          <Title order={3} className={isFlat ? undefined : 'gradient-text'}>System Logs</Title>
+        </Group>
         <Group>
            <Switch
             label="Auto-refresh (30s)"
             checked={autoRefresh}
             onChange={(e) => setAutoRefresh(e.currentTarget.checked)}
+            color="indigo"
            />
-           <Button 
-             leftSection={<IconRefresh size="1rem" />} 
-             onClick={() => refetch()} 
+           <Button
+             className="hover-lift glow-btn"
+             leftSection={<IconRefresh size="1rem" />}
+             onClick={() => refetch()}
              loading={isFetching}
              variant="light"
            >
              Refresh
            </Button>
            <Button
+             className="hover-lift"
              leftSection={<IconDownload size="1rem" />}
              variant="default"
              onClick={() => {
@@ -101,8 +119,9 @@ export function Logs() {
            </Button>
         </Group>
       </Group>
+      </Paper>
 
-      <Card p="sm" withBorder radius="md">
+      <Card className="vision-card" p="sm" radius="md">
         <Group>
            <TextInput 
              placeholder="Filter logs..." 
@@ -129,7 +148,7 @@ export function Logs() {
         </Alert>
       )}
 
-      <Card withBorder radius="md" p={0} style={{ flex: 1, overflow: 'hidden' }}>
+      <Card className="vision-card no-lift" radius="md" p={0} style={{ flex: 1, overflow: 'hidden' }}>
         {isLoading && !data ? (
            <Center h="100%">
              <Loader size="xl" />
@@ -140,9 +159,9 @@ export function Logs() {
             data={filteredLogs}
             initialTopMostItemIndex={filteredLogs.length - 1}
             followOutput="smooth"
-            style={{ height: '100%', background: 'var(--bg-card-secondary)' }}
+            style={{ height: '100%', background: 'transparent' }}
             itemContent={(_index, line) => (
-              <div style={{ padding: '0 12px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.6', whiteSpace: 'pre-wrap', color: 'var(--text-primary)' }}>
+              <div className="log-glass" style={{ padding: '0 12px', fontFamily: 'monospace', fontSize: 'var(--mantine-font-size-sm)', lineHeight: '1.6' }}>
                 {line}
               </div>
             )}

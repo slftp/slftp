@@ -1,5 +1,5 @@
 import { PageHeader } from '../components/PageHeader';
-import { Card, Stack, Tabs } from '@mantine/core';
+import { Divider, Paper, Stack, Tabs } from '@mantine/core';
 import { IconFolders, IconSettings } from '@tabler/icons-react';
 import { useState } from 'react';
 import { SectionDirectories } from '../components/SectionDirectories';
@@ -9,10 +9,10 @@ export function Sections() {
   const [activeTab, setActiveTab] = useState<string>('directories');
 
   return (
-    <Stack gap="md">
+    <Stack gap="md" className="fade-in">
       <PageHeader tab="sections" title="Sections" />
-      <Card shadow="sm" padding="lg" radius="md" withBorder>
-      <Tabs value={activeTab} onChange={(value) => setActiveTab(value || 'directories')}>
+      <Paper className="vision-card no-lift" p="sm" radius="md">
+      <Tabs variant="pills" classNames={{ tab: 'pill-tab', list: 'pill-tab-list' }} color="blue" value={activeTab} onChange={(value) => setActiveTab(value || 'directories')}>
         <Tabs.List>
           <Tabs.Tab value="directories" leftSection={<IconFolders size="1rem" />}>
             Directories
@@ -22,6 +22,8 @@ export function Sections() {
           </Tabs.Tab>
         </Tabs.List>
 
+        <Divider mt="xs" mb="md" />
+
         <Tabs.Panel value="directories" pt="md">
           <SectionDirectories />
         </Tabs.Panel>
@@ -30,7 +32,7 @@ export function Sections() {
           <PrecatcherConfigEditor />
         </Tabs.Panel>
       </Tabs>
-      </Card>
+      </Paper>
     </Stack>
   );
 }
