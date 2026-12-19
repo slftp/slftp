@@ -147,6 +147,7 @@ type
     function GetRanks(const SiteName: RawUTF8): RawJSON;
     function SetRank(const SiteName, Section: RawUTF8; Score: integer): boolean;
     function RecalculateRanks: boolean;
+    function GetSlowKickStats(const TargetSite, Period: RawUTF8): RawJSON;
   end;
 
   { Live Races Service Implementation }
@@ -4079,6 +4080,11 @@ end;
 function TApiStatsServiceImpl.RecalculateRanks: boolean;
 begin
   Result := True;
+end;
+
+function TApiStatsServiceImpl.GetSlowKickStats(const TargetSite, Period: RawUTF8): RawJSON;
+begin
+  Result := StatsGetSlowKickStatsJson(UpperCase(Trim(UTF8ToString(TargetSite))), UpperCase(Trim(UTF8ToString(Period))));
 end;
 
 function TApiRacesServiceImpl.GetRaces(const Page: integer; const PageSize: integer; const SinceUnix: Int64): RawJSON;

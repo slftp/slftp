@@ -39,18 +39,24 @@ type
     FDstSite: TSQLSitesRecord; //< reference to destination sitename
     FSection: TSQLSectionRecord; //< reference to sectionname
     FFileInfo: TSQLFileInfoRecord; //< reference to file infos
+    FSpeedKBs: Int64; //< transfer speed in KB/s (0 = unknown, e.g. rows written by older versions)
   published
     property SrcSiteRec: TSQLSitesRecord read FSrcSite write FSrcSite;
     property DstSiteRec: TSQLSitesRecord read FDstSite write FDstSite;
     property SectionRec: TSQLSectionRecord read FSection write FSection;
     property FileInfoRec: TSQLFileInfoRecord read FFileInfo write FFileInfo;
+    property SpeedKBs: Int64 read FSpeedKBs write FSpeedKBs;
   end;
 
   { Used to store race stat info of a transfer for later saving into the DB }
   TStatRaceRecord = record
      FSrcSite, FDstSite, FSection, FRls, FFilename: String;
      FFilesize: Int64;
+     FSpeedKBs: Int64; //< transfer speed in KB/s (0 = unknown)
    end;
+
+  { Result of one FXP attempt, used for the slow kick statistics }
+  TFxpOutcome = (foLegacyKick, foSuccess, foSlowKick, foFailed);
 
   { Consumes the race stats queue and writes the stats into the DB }
   TWriteStatsToDBThread = class(TThread)
@@ -77,7 +83,20 @@ function IsStatsDatabaseActive: Boolean;
   @param(aRls releasename)
   @param(aFilename name of transfered file)
   @param(aFilesize filesize of transfered file) }
-procedure statsProcessRace(const aSrcSite, aDstSite, aSection, aRls, aFilename: String; const aFilesize: Int64);
+procedure statsProcessRace(const aSrcSite, aDstSite, aSection, aRls, aFilename: String; const aFilesize: Int64;
+  const aSpeedKBs: Int64 = 0);
+
+{ @abstract(Queues the result of one FXP attempt for the slow kick statistics)
+  @param(aSourceSite sending site)
+  @param(aTargetSite receiving site, the one a slow kicker acts on)
+  @param(aOutcome how the attempt ended) }
+procedure statsRecordFxpOutcome(const aSourceSite, aTargetSite: String; const aOutcome: TFxpOutcome);
+
+{ @abstract(Returns slow kick counts per target and source site as JSON for the Web API)
+  @param(aTargetSite receiving site or '*' for all)
+  @param(aPeriod period: YEAR, MONTH, DAY; anything else defaults to DAY)
+  @returns(JSON object with pairs and routes; or an error) }
+function StatsGetSlowKickStatsJson(const aTargetSite, aPeriod: String): RawJSON;
 
 { Removes site from database, resets all site fields to 0, fileinfo are deleted if src and dst site were removed and
   if the fileinfo is not used for any other site which is not deleted.
@@ -146,6 +165,25 @@ implementation
 uses
   SysUtils, Contnrs, Generics.Collections, dbhandler, debugunit, configunit, sitesunit, irc, mystrings, slcriticalsection2, DateUtils, mormot.rest.sqlite3, mormot.core.unicode, mormot.core.os, mormot.db.raw.sqlite3, mormot.core.text, mormot.core.json, mormot.core.variants;
 
+type
+  TSQLSlowKickRecord = class(TOrmNoCase)
+  private
+    FSourceSite, FTargetSite: RawUTF8;
+    FTimeStamp: TDateTime;
+    FOutcome: Integer;
+  published
+    property SourceSite: RawUTF8 read FSourceSite write FSourceSite;
+    property TargetSite: RawUTF8 read FTargetSite write FTargetSite;
+    property TimeStamp: TDateTime read FTimeStamp write FTimeStamp;
+    property Outcome: Integer read FOutcome write FOutcome;
+  end;
+
+  TStatSlowKickRecord = record
+    FSourceSite, FTargetSite: RawUTF8;
+    FTimeStamp: TDateTime;
+    FOutcome: TFxpOutcome;
+  end;
+
 const
   section = 'stats';
 
@@ -153,7 +191,8 @@ var
   ORMStatsDB: TSQLRestClientDB; //< Rest Client for all database interactions
   ORMStatsModel: TSQLModel; //< SQL ORM model for stats database
   glStatRaceQueue: TQueue<TStatRaceRecord>; //< StatRace records to be written into the DB
-  glStatRaceLock: TSlCriticalSection2; //< Lock for the race stats queue
+  glSlowKickQueue: TList<TStatSlowKickRecord>; //< FXP results to be written into the DB
+  glStatRaceLock: TSlCriticalSection2; //< Lock for the race stats queue and the FXP results
   glLastStatsCleanTime: TDateTime;  //< When was the stats DB last cleaned from old entries
   glTWriteStatsThreadRunning: boolean = False; //< True if the thread which writes stats is running
   glWriteStatsThreadShouldStop: boolean = False; //< True if the thread which writes stats should terminate
@@ -177,11 +216,18 @@ begin
   glDeleteAfterDays := config.ReadInteger(Section, 'delete_after_days', 0);
   glMinFileSize := config.ReadInteger(section, 'min_filesize', 100000);
 
-  ORMStatsModel := TSQLModel.Create([TSQLStatsRecord, TSQLSitesRecord, TSQLSectionRecord, TSQLFileInfoRecord]);
+  ORMStatsModel := TSQLModel.Create([TSQLStatsRecord, TSQLSitesRecord, TSQLSectionRecord, TSQLFileInfoRecord,
+    TSQLSlowKickRecord]);
   try
     ORMStatsDB := CreateORMSQLite3DB(ORMStatsModel, fDBName, '');
+    // the period and release filters would scan the whole table without these
+    ORMStatsDB.Server.CreateSqlIndex(TSQLFileInfoRecord, 'TimeStamp', False);
+    ORMStatsDB.Server.CreateSqlIndex(TSQLFileInfoRecord, 'ReleaseName', False);
+    ORMStatsDB.Server.CreateSqlIndex(TSQLSlowKickRecord, 'TimeStamp', False);
+    glSlowKickQueue := TList<TStatSlowKickRecord>.Create;
     glStatRaceQueue := TQueue<TStatRaceRecord>.Create;
     glStatRaceLock := TSlCriticalSection2.Create('glStatRaceLock');
+    glWriteStatsThreadShouldStop := False; // still set if the statistics are initialized again
     TWriteStatsToDBThread.Create;
   except
     on e: Exception do
@@ -212,6 +258,7 @@ begin
   end;
   glStatRaceLock.Free;
   glStatRaceQueue.Free;
+  FreeAndNil(glSlowKickQueue);
   Debug(dpSpam, section, 'Uninit2');
 end;
 
@@ -221,6 +268,180 @@ begin
     Result := False
   else
     Result := True;
+end;
+
+type
+  // One transfer's (size, speed) pair, collected per aggregate so the speed
+  // distribution can be percentile-trimmed before averaging (see _AggSpeed).
+  // Shared at unit scope: every per-release/per-site/per-route speed average
+  // in this unit uses the same outlier-trimmed methodology.
+  TSpeedSample = record
+    Size: Int64;
+    Speed: Int64;
+  end;
+
+const
+  // Tiny files complete in a single block and report a bogus instantaneous speed,
+  // so a transfer's speed only counts toward the aggregates once the file is at
+  // least this big. (Bytes/files totals are unaffected.) The remaining low/high
+  // measurement outliers are then trimmed statistically per aggregate (_AggSpeed).
+  SPEED_MIN_FILESIZE = 1024 * 1024; // 1 MB
+  // Minimum sample count before the p5/p95 trim kicks in — below this the set is
+  // too small to trim meaningfully, so all samples are kept.
+  SPEED_TRIM_MIN_SAMPLES = 10;
+
+// In-place ascending quicksort for an Int64 array (used to find percentiles).
+procedure _SortInt64(var a: TArray<Int64>);
+  procedure QSort(L, R: Integer);
+  var
+    I, J: Integer;
+    Pivot, Tmp: Int64;
+  begin
+    I := L; J := R; Pivot := a[(L + R) div 2];
+    repeat
+      while a[I] < Pivot do Inc(I);
+      while a[J] > Pivot do Dec(J);
+      if I <= J then
+      begin
+        Tmp := a[I]; a[I] := a[J]; a[J] := Tmp;
+        Inc(I); Dec(J);
+      end;
+    until I > J;
+    if L < J then QSort(L, J);
+    if I < R then QSort(I, R);
+  end;
+begin
+  if Length(a) > 1 then
+    QSort(0, High(a));
+end;
+
+// Nearest-rank percentile of an ascending-sorted Int64 array (aFrac in 0..1).
+function _Percentile(const aSortedAsc: TArray<Int64>; const aFrac: Double): Int64;
+var
+  idx: Integer;
+begin
+  if Length(aSortedAsc) = 0 then
+    Exit(0);
+  idx := Round(aFrac * (Length(aSortedAsc) - 1));
+  if idx < 0 then idx := 0;
+  if idx > High(aSortedAsc) then idx := High(aSortedAsc);
+  Result := aSortedAsc[idx];
+end;
+
+// Finalise avg/peak speed (KB/s) from a list of (size, speed) samples. With
+// enough samples the speed distribution is trimmed to its p5..p95 band first,
+// so a few mismeasured slow/fast outliers can't skew the volume-weighted avg or
+// inflate the peak; below the threshold all samples are kept. avg is the
+// volume-weighted throughput (Σ bytes / Σ seconds); peak is the max kept speed.
+procedure _AggSpeed(const aSamples: TList<TSpeedSample>; out aAvgKBs, aPeakKBs: Int64);
+var
+  speeds: TArray<Int64>;
+  i, lo, hi, sp: Int64;
+  n: Integer;
+  bytes: Int64;
+  secs: Double;
+begin
+  aAvgKBs := 0;
+  aPeakKBs := 0;
+  n := aSamples.Count;
+  if n = 0 then
+    Exit;
+  SetLength(speeds, n);
+  for i := 0 to n - 1 do
+    speeds[i] := aSamples[i].Speed;
+  _SortInt64(speeds);
+  if n >= SPEED_TRIM_MIN_SAMPLES then
+  begin
+    lo := _Percentile(speeds, 0.05);
+    hi := _Percentile(speeds, 0.95);
+  end
+  else
+  begin
+    lo := speeds[0];
+    hi := speeds[n - 1];
+  end;
+  bytes := 0;
+  secs := 0;
+  for i := 0 to n - 1 do
+  begin
+    sp := aSamples[i].Speed;
+    if (sp < lo) or (sp > hi) then
+      Continue;
+    bytes := bytes + aSamples[i].Size;
+    secs := secs + (aSamples[i].Size / (sp * 1024));
+    if sp > aPeakKBs then
+      aPeakKBs := sp;
+  end;
+  if secs > 0 then
+    aAvgKBs := Round((bytes / secs) / 1024);
+end;
+
+function _SQLPeriodFromPeriod(const aPeriod: String): RawUTF8;
+begin
+  if aPeriod = 'MONTH' then
+    Result := 'start of month'
+  else if aPeriod = 'YEAR' then
+    Result := 'start of year'
+  else
+    Result := 'start of day';
+end;
+
+function StatsGetSlowKickStatsJson(const aTargetSite, aPeriod: String): RawJSON;
+var
+  fResultDoc, fPairs, fRoutes, fPair: TDocVariantData;
+  fRoute: PDocVariantData;
+  fSql, fJson: RawUTF8;
+  fRowCount: PtrInt;
+  fIndex: Integer;
+begin
+  fResultDoc.InitFast(dvObject);
+  fPairs.InitFast(dvArray);
+  fRoutes.InitFast(dvArray);
+  fResultDoc.AddValue('enabled', IsStatsDatabaseActive);
+
+  if IsStatsDatabaseActive then
+    try
+      fSql := 'SELECT TargetSite AS targetSite, SourceSite AS sourceSite,' +
+        ' COUNT(CASE WHEN COALESCE(Outcome, 0) IN (0, 2) THEN 1 END) AS count,' +
+        ' COUNT(CASE WHEN COALESCE(Outcome, 0) = 0 THEN 1 END) AS legacyCount,' +
+        ' COUNT(CASE WHEN Outcome IN (1, 2, 3) THEN 1 END) AS attempts,' +
+        ' COUNT(CASE WHEN Outcome = 1 THEN 1 END) AS successful,' +
+        ' COUNT(CASE WHEN Outcome = 3 THEN 1 END) AS otherFailures,' +
+        ' CAST(strftime(''%s'', MAX(CASE WHEN COALESCE(Outcome, 0) IN (0, 2)' +
+        ' THEN TimeStamp END), ''utc'') AS INTEGER) AS lastKickUnix' +
+        ' FROM SlowKickRecord WHERE TimeStamp >= date(''now'', ' + QuotedStr(_SQLPeriodFromPeriod(aPeriod)) + ')';
+      if (aTargetSite <> '') and (aTargetSite <> '*') then
+        fSql := fSql + ' AND TargetSite = ' + QuotedStr(StringToUTF8(aTargetSite));
+      fSql := fSql + ' GROUP BY TargetSite, SourceSite ORDER BY TargetSite, count DESC, SourceSite';
+      fRowCount := 0;
+      fJson := ORMStatsDB.DB.ExecuteJson(fSql, True, @fRowCount);
+      if (fJson = '') or ((fRowCount > 0) and
+        (not fRoutes.InitJson(fJson, JSON_FAST) or (fRoutes.Kind <> dvArray))) then
+        raise Exception.Create('Invalid slow-kick statistics response');
+      for fIndex := 0 to fRoutes.Count - 1 do
+      begin
+        fRoute := _Safe(fRoutes.Values[fIndex]);
+        if fRoute^.I['count'] = 0 then
+          Continue;
+        fPair.InitFast(dvObject);
+        fPair.AddValue('targetSite', fRoute^.U['targetSite']);
+        fPair.AddValue('sourceSite', fRoute^.U['sourceSite']);
+        fPair.AddValue('count', fRoute^.I['count']);
+        fPairs.AddItem(Variant(fPair));
+      end;
+    except
+      on E: Exception do
+      begin
+        Debug(dpError, section, 'Could not load slow-kick statistics: %s', [E.Message]);
+        fResultDoc.AddValue('error', 'Could not load slow-kick statistics.');
+        fPairs.InitFast(dvArray);
+        fRoutes.InitFast(dvArray);
+      end;
+    end;
+
+  fResultDoc.AddValue('pairs', Variant(fPairs));
+  fResultDoc.AddValue('routes', Variant(fRoutes));
+  Result := fResultDoc.ToJSON;
 end;
 
 function StatsGetRaceStatsJson(const aSitename, aPeriod: String; const aDetailed: Boolean): RawJSON;
@@ -234,27 +455,24 @@ type
     OutBytes: Int64;
     InFiles: Int64;
     OutFiles: Int64;
+    // Finalised per-direction speed (KB/s, 0 = no usable speed data).
+    InAvgSpeedKBs: Int64;
+    OutAvgSpeedKBs: Int64;
+    InPeakKBs: Int64;
+    OutPeakKBs: Int64;
   end;
   TStatsDirection = (stFrom, stTo);
   TDirEntry = record
     Site: String;
     Bytes: Int64;
     Files: Int64;
+    AvgSpeedKBs: Int64; // volume-weighted avg (0 = no speed data)
+    PeakKBs: Int64;
   end;
 var
   fPeriod, fSQLPeriod, fSiteFilter: String;
   fAllBytes: Int64;
   fAllFiles: Int64;
-
-  function _SQLPeriodFromPeriod(const aPeriod: String): String;
-  begin
-    if (aPeriod = 'MONTH') then
-      Result := 'start of month'
-    else if (aPeriod = 'YEAR') then
-      Result := 'start of year'
-    else
-      Result := 'start of day';
-  end;
 
   procedure _InitTotals(out aTotals: TFileSizeStats);
   begin
@@ -262,32 +480,56 @@ var
     aTotals.OutBytes := 0;
     aTotals.InFiles := 0;
     aTotals.OutFiles := 0;
+    aTotals.InAvgSpeedKBs := 0;
+    aTotals.OutAvgSpeedKBs := 0;
+    aTotals.InPeakKBs := 0;
+    aTotals.OutPeakKBs := 0;
   end;
 
   procedure _GetTransferStats(const aSitename, aSQLPeriod: String; out aTotals: TFileSizeStats);
   var
     fStatsRec: TSQLStatsRecord;
+    fSpeed, fSize: Int64;
+    fInSamples, fOutSamples: TList<TSpeedSample>;
+    fSample: TSpeedSample;
   begin
     _InitTotals(aTotals);
-    fStatsRec := TSQLStatsRecord.CreateAndFillPrepareJoined(ORMStatsDB.Client,
-      '(DstSiteRec.Name = ? OR SrcSiteRec.Name = ?) AND timestamp > date(?, ?)',
-      [], [aSitename, aSitename, 'now', aSQLPeriod]);
+    fInSamples := TList<TSpeedSample>.Create;
+    fOutSamples := TList<TSpeedSample>.Create;
     try
-      while fStatsRec.FillOne do
-      begin
-        if aSitename = UTF8ToString(fStatsRec.DstSiteRec.Name) then
+      fStatsRec := TSQLStatsRecord.CreateAndFillPrepareJoined(ORMStatsDB.Client,
+        '(DstSiteRec.Name = ? OR SrcSiteRec.Name = ?) AND timestamp > date(?, ?)',
+        [], [aSitename, aSitename, 'now', aSQLPeriod]);
+      try
+        while fStatsRec.FillOne do
         begin
-          aTotals.InBytes := aTotals.InBytes + fStatsRec.FileInfoRec.FileSize;
-          Inc(aTotals.InFiles);
-        end
-        else if aSitename = UTF8ToString(fStatsRec.SrcSiteRec.Name) then
-        begin
-          aTotals.OutBytes := aTotals.OutBytes + fStatsRec.FileInfoRec.FileSize;
-          Inc(aTotals.OutFiles);
+          fSpeed := fStatsRec.SpeedKBs;
+          fSize := fStatsRec.FileInfoRec.FileSize;
+          fSample.Size := fSize;
+          fSample.Speed := fSpeed;
+          if aSitename = UTF8ToString(fStatsRec.DstSiteRec.Name) then
+          begin
+            aTotals.InBytes := aTotals.InBytes + fSize;
+            Inc(aTotals.InFiles);
+            if (fSpeed > 0) and (fSize >= SPEED_MIN_FILESIZE) then
+              fInSamples.Add(fSample);
+          end
+          else if aSitename = UTF8ToString(fStatsRec.SrcSiteRec.Name) then
+          begin
+            aTotals.OutBytes := aTotals.OutBytes + fSize;
+            Inc(aTotals.OutFiles);
+            if (fSpeed > 0) and (fSize >= SPEED_MIN_FILESIZE) then
+              fOutSamples.Add(fSample);
+          end;
         end;
+      finally
+        fStatsRec.Free;
       end;
+      _AggSpeed(fInSamples, aTotals.InAvgSpeedKBs, aTotals.InPeakKBs);
+      _AggSpeed(fOutSamples, aTotals.OutAvgSpeedKBs, aTotals.OutPeakKBs);
     finally
-      fStatsRec.Free;
+      fInSamples.Free;
+      fOutSamples.Free;
     end;
   end;
 
@@ -296,10 +538,12 @@ var
   var
     fStatsRec: TSQLStatsRecord;
     fSiteStats: TDictionary<String, TDirectionStats>;
+    fSamples: TDictionary<String, TList<TSpeedSample>>; // per-partner (size,speed) samples
     fPair: TPair<String, TDirectionStats>;
     fStats: TDirectionStats;
     fOtherSite: String;
     fEntry: TDirEntry;
+    fList: TList<TSpeedSample>;
     i: integer;
 
     procedure _SortEntries(var a: TArray<TDirEntry>);
@@ -338,9 +582,29 @@ var
         QuickSort(0, High(a));
     end;
 
+    // Collect a transfer's (size, speed) sample for a partner (≥1 MB prefilter;
+    // the p5/p95 trim happens later in _AggSpeed).
+    procedure _AddSample(const aOther: String; const aSpeed, aSize: Int64);
+    var
+      lst: TList<TSpeedSample>;
+      smp: TSpeedSample;
+    begin
+      if (aSpeed <= 0) or (aSize < SPEED_MIN_FILESIZE) then
+        Exit;
+      if not fSamples.TryGetValue(aOther, lst) then
+      begin
+        lst := TList<TSpeedSample>.Create;
+        fSamples.Add(aOther, lst);
+      end;
+      smp.Size := aSize;
+      smp.Speed := aSpeed;
+      lst.Add(smp);
+    end;
+
   begin
     SetLength(aEntries, 0);
     fSiteStats := TDictionary<String, TDirectionStats>.Create;
+    fSamples := TDictionary<String, TList<TSpeedSample>>.Create;
     try
       case aDirection of
         stFrom:
@@ -361,6 +625,7 @@ var
                 end;
                 fStats.Bytes := fStats.Bytes + fStatsRec.FileInfoRec.FileSize;
                 Inc(fStats.Files);
+                _AddSample(fOtherSite, fStatsRec.SpeedKBs, fStatsRec.FileInfoRec.FileSize);
                 fSiteStats.AddOrSetValue(fOtherSite, fStats);
               end;
             finally
@@ -385,6 +650,7 @@ var
                 end;
                 fStats.Bytes := fStats.Bytes + fStatsRec.FileInfoRec.FileSize;
                 Inc(fStats.Files);
+                _AddSample(fOtherSite, fStatsRec.SpeedKBs, fStatsRec.FileInfoRec.FileSize);
                 fSiteStats.AddOrSetValue(fOtherSite, fStats);
               end;
             finally
@@ -399,11 +665,21 @@ var
         fEntry.Site := fPair.Key;
         fEntry.Bytes := fPair.Value.Bytes;
         fEntry.Files := fPair.Value.Files;
+        if fSamples.TryGetValue(fPair.Key, fList) then
+          _AggSpeed(fList, fEntry.AvgSpeedKBs, fEntry.PeakKBs)
+        else
+        begin
+          fEntry.AvgSpeedKBs := 0;
+          fEntry.PeakKBs := 0;
+        end;
         aEntries[i] := fEntry;
         Inc(i);
       end;
       _SortEntries(aEntries);
     finally
+      for fList in fSamples.Values do
+        fList.Free;
+      fSamples.Free;
       fSiteStats.Free;
     end;
   end;
@@ -431,6 +707,12 @@ var
       aWriter.AddComma;
       aWriter.AddFieldName('files');
       aWriter.Add(aEntries[i].Files);
+      aWriter.AddComma;
+      aWriter.AddFieldName('avgSpeedKBs');
+      aWriter.Add(aEntries[i].AvgSpeedKBs);
+      aWriter.AddComma;
+      aWriter.AddFieldName('peakKBs');
+      aWriter.Add(aEntries[i].PeakKBs);
       aWriter.AddDirect('}');
     end;
     aWriter.AddDirect(']');
@@ -534,6 +816,18 @@ begin
           w.AddComma;
           w.AddFieldName('outFiles');
           w.Add(fTotals.OutFiles);
+          w.AddComma;
+          w.AddFieldName('inAvgSpeedKBs');
+          w.Add(fTotals.InAvgSpeedKBs);
+          w.AddComma;
+          w.AddFieldName('outAvgSpeedKBs');
+          w.Add(fTotals.OutAvgSpeedKBs);
+          w.AddComma;
+          w.AddFieldName('inPeakKBs');
+          w.Add(fTotals.InPeakKBs);
+          w.AddComma;
+          w.AddFieldName('outPeakKBs');
+          w.Add(fTotals.OutPeakKBs);
 
           if aDetailed then
           begin
@@ -571,6 +865,18 @@ begin
       w.AddComma;
       w.AddFieldName('outFiles');
       w.Add(fTotals.OutFiles);
+      w.AddComma;
+      w.AddFieldName('inAvgSpeedKBs');
+      w.Add(fTotals.InAvgSpeedKBs);
+      w.AddComma;
+      w.AddFieldName('outAvgSpeedKBs');
+      w.Add(fTotals.OutAvgSpeedKBs);
+      w.AddComma;
+      w.AddFieldName('inPeakKBs');
+      w.Add(fTotals.InPeakKBs);
+      w.AddComma;
+      w.AddFieldName('outPeakKBs');
+      w.Add(fTotals.OutPeakKBs);
 
       if aDetailed then
       begin
@@ -666,6 +972,7 @@ begin
         TDocVariantData(fRow).AddValue('Release', fStatsRec.FileInfoRec.ReleaseName);
         TDocVariantData(fRow).AddValue('FileName', fStatsRec.FileInfoRec.FileName);
         TDocVariantData(fRow).AddValue('SizeBytes', fStatsRec.FileInfoRec.FileSize);
+        TDocVariantData(fRow).AddValue('SpeedKBs', fStatsRec.SpeedKBs);
         fItemsArr.AddItem(fRow);
       end;
     finally
@@ -765,6 +1072,7 @@ begin
         TDocVariantData(fRow).AddValue('Release', fStatsRec.FileInfoRec.ReleaseName);
         TDocVariantData(fRow).AddValue('FileName', fStatsRec.FileInfoRec.FileName);
         TDocVariantData(fRow).AddValue('SizeBytes', fStatsRec.FileInfoRec.FileSize);
+        TDocVariantData(fRow).AddValue('SpeedKBs', fStatsRec.SpeedKBs);
         fItemsArr.AddItem(fRow);
       end;
     finally
@@ -849,11 +1157,37 @@ begin
     Result := DateTimeToUnix(fTime, False);
 end;
 
+// Outlier-trimmed average speed of a release over its transfers of at least 1 MB.
+function _ReleaseAvgSpeed(const aRelease, aSections: RawUTF8): Int64;
+var
+  fRows: TDocVariantData;
+  fSamples: TList<TSpeedSample>;
+  fSample: TSpeedSample;
+  fPeak: Int64;
+  i: integer;
+begin
+  _ReadRaceRows(FormatUtf8('SELECT f.FileSize AS sz, s.SpeedKBs AS sp' + RACE_TRANSFER_JOIN +
+    ' WHERE f.ReleaseName = % AND s.SpeedKBs > 0 AND f.FileSize >= %',
+    [QuotedStr(aRelease), SPEED_MIN_FILESIZE]) + _RaceSectionFilter(aSections), fRows);
+  fSamples := TList<TSpeedSample>.Create;
+  try
+    for i := 0 to fRows.Count - 1 do
+    begin
+      fSample.Size := _Safe(fRows.Values[i])^.I['sz'];
+      fSample.Speed := _Safe(fRows.Values[i])^.I['sp'];
+      fSamples.Add(fSample);
+    end;
+    _AggSpeed(fSamples, Result, fPeak);
+  finally
+    fSamples.Free;
+  end;
+end;
+
 function StatsGetRaceReleasesJson(const aPage, aPageSize: integer; const aSinceUnix: Int64;
   const aSearch, aSections: RawUTF8): RawJSON;
 var
   fPageSize: integer;
-  fLimit, fWhere, fHaving, fSearch, fError: RawUTF8;
+  fLimit, fWhere, fSearch, fError: RawUTF8;
   fRows: TDocVariantData;
   fRow: PDocVariantData;
   fResultDoc, fItems, fSections: variant;
@@ -873,14 +1207,16 @@ begin
       fSearch := QuotedStr(StringToUTF8(Trim(UTF8ToString(aSearch))));
       if fSearch <> '''''' then
         fWhere := fWhere + ' AND instr(lower(f.ReleaseName), lower(' + fSearch + ')) > 0';
-      fHaving := '';
+      // releases with a file since the start of the period; narrowed before grouping
+      // so that the time index is used instead of grouping the whole history
       if aSinceUnix > 0 then
-        fHaving := ' HAVING MAX(f.TimeStamp) >= ' + QuotedStr(DateToIso8601(UnixToDateTime(aSinceUnix, False), False));
+        fWhere := fWhere + ' AND f.ReleaseName IN (SELECT ReleaseName FROM FileInfoRecord WHERE TimeStamp >= ' +
+          QuotedStr(DateToIso8601(UnixToDateTime(aSinceUnix, False), False)) + ')';
 
       _ReadRaceRows('SELECT f.ReleaseName AS Release, COALESCE(GROUP_CONCAT(DISTINCT sec.Section), '''') AS Section,' +
         ' MIN(f.TimeStamp) AS Earliest, MAX(f.TimeStamp) AS Latest,' +
         ' COUNT(*) AS TransferCount, COALESCE(SUM(f.FileSize), 0) AS SumSizeBytes' +
-        RACE_TRANSFER_JOIN + fWhere + ' GROUP BY f.ReleaseName' + fHaving +
+        RACE_TRANSFER_JOIN + fWhere + ' GROUP BY f.ReleaseName' +
         ' ORDER BY Latest DESC, f.ReleaseName ASC' + fLimit, fRows);
       fHasMore := fRows.Count > fPageSize;
       for i := 0 to fRows.Count - 1 do
@@ -892,7 +1228,8 @@ begin
           'Release', fRow^.U['Release'], 'Section', fRow^.U['Section'],
           'EarliestTsUnix', _RaceRecordedTime(fRow^.U['Earliest']),
           'LatestTsUnix', _RaceRecordedTime(fRow^.U['Latest']),
-          'TransferCount', fRow^.I['TransferCount'], 'SumSizeBytes', fRow^.I['SumSizeBytes']]));
+          'TransferCount', fRow^.I['TransferCount'], 'SumSizeBytes', fRow^.I['SumSizeBytes'],
+          'AvgSpeedKBs', _ReleaseAvgSpeed(fRow^.U['Release'], aSections)]));
       end;
       _ReadRaceRows('SELECT Section FROM SectionRecord WHERE Section <> '''' ORDER BY Section', fRows);
       for i := 0 to fRows.Count - 1 do
@@ -950,7 +1287,8 @@ begin
 
       _ReadRaceRows('SELECT s.ID AS Id, f.TimeStamp AS Recorded, COALESCE(src.Name, '''') AS SrcSite,' +
         ' COALESCE(dst.Name, '''') AS DstSite, COALESCE(sec.Section, '''') AS Section,' +
-        ' f.ReleaseName AS Release, f.FileName AS FileName, f.FileSize AS SizeBytes' +
+        ' f.ReleaseName AS Release, f.FileName AS FileName, f.FileSize AS SizeBytes,' +
+        ' COALESCE(s.SpeedKBs, 0) AS SpeedKBs' +
         RACE_TRANSFER_JOIN + RACE_DESTINATION_JOIN + ' LEFT JOIN SitesRecord src ON src.ID = s.SrcSiteRec' +
         fWhere + ' ORDER BY f.TimeStamp DESC, s.ID DESC' + fLimit, fRows);
       fHasMore := fRows.Count > fPageSize;
@@ -962,7 +1300,8 @@ begin
         TDocVariantData(fItems).AddItem(_ObjFast([
           'Id', fRow^.I['Id'], 'TsUnix', _RaceRecordedTime(fRow^.U['Recorded']),
           'SrcSite', fRow^.U['SrcSite'], 'DstSite', fRow^.U['DstSite'], 'Section', fRow^.U['Section'],
-          'Release', fRow^.U['Release'], 'FileName', fRow^.U['FileName'], 'SizeBytes', fRow^.I['SizeBytes']]));
+          'Release', fRow^.U['Release'], 'FileName', fRow^.U['FileName'], 'SizeBytes', fRow^.I['SizeBytes'],
+          'SpeedKBs', fRow^.I['SpeedKBs']]));
       end;
     except
       on E: Exception do
@@ -1049,6 +1388,7 @@ begin
           fStatsRec.DstSiteRec := fDstSiteRec.AsTOrm;
           fStatsRec.SectionRec := fSectionRec.AsTOrm;
           fStatsRec.FileInfoRec := fFileInfoRec.AsTOrm;
+          fStatsRec.SpeedKBs := aStatRaceRecord.FSpeedKBs;
 
           if ORMStatsDB.Add(fStatsRec, True, False) = 0 then
           begin
@@ -1069,7 +1409,8 @@ begin
   end;
 end;
 
-procedure statsProcessRace(const aSrcSite, aDstSite, aSection, aRls, aFilename: String; const aFilesize: Int64);
+procedure statsProcessRace(const aSrcSite, aDstSite, aSection, aRls, aFilename: String; const aFilesize: Int64;
+  const aSpeedKBs: Int64);
 var
   fStatRaceRecord: TStatRaceRecord;
 begin
@@ -1093,6 +1434,7 @@ begin
   fStatRaceRecord.FRls := aRls;
   fStatRaceRecord.FFilename := aFileName;
   fStatRaceRecord.FFilesize := aFilesize;
+  fStatRaceRecord.FSpeedKBs := aSpeedKBs;
 
   try
     glStatRaceLock.Enter('statsProcessRace');
@@ -1106,6 +1448,44 @@ begin
     begin
       Debug(dpError, section, Format('[EXCEPTION] QueueStats: %s', [e.Message]));
     end;
+  end;
+end;
+
+procedure statsRecordFxpOutcome(const aSourceSite, aTargetSite: String; const aOutcome: TFxpOutcome);
+var
+  fRecord: TStatSlowKickRecord;
+begin
+  if not IsStatsDatabaseActive or (glSlowKickQueue = nil) or
+    (aSourceSite = '') or (aTargetSite = '') or SameText(aSourceSite, aTargetSite) then
+    Exit;
+
+  fRecord.FSourceSite := StringToUTF8(UpperCase(aSourceSite));
+  fRecord.FTargetSite := StringToUTF8(UpperCase(aTargetSite));
+  fRecord.FTimeStamp := Now;
+  fRecord.FOutcome := aOutcome;
+  glStatRaceLock.Enter('statsRecordFxpOutcome');
+  try
+    glSlowKickQueue.Add(fRecord);
+  finally
+    glStatRaceLock.Leave;
+  end;
+end;
+
+procedure _WriteSlowKick(const aRecord: TStatSlowKickRecord);
+var
+  fRow: TSQLSlowKickRecord;
+begin
+  fRow := TSQLSlowKickRecord.Create;
+  try
+    fRow.SourceSite := aRecord.FSourceSite;
+    fRow.TargetSite := aRecord.FTargetSite;
+    fRow.TimeStamp := aRecord.FTimeStamp;
+    fRow.Outcome := Ord(aRecord.FOutcome);
+    if ORMStatsDB.Add(fRow, True, False) = 0 then
+      Debug(dpError, section, 'Could not record FXP outcome from %s to %s',
+        [UTF8ToString(fRow.SourceSite), UTF8ToString(fRow.TargetSite)]);
+  finally
+    FreeAndNil(fRow);
   end;
 end;
 
@@ -1138,6 +1518,10 @@ begin
       exit;
     end;
   end;
+
+  { delete the slow kick results of the site }
+  ORMStatsDB.Delete(TSQLSlowKickRecord, 'SourceSite = ? OR TargetSite = ?',
+    [StringToUTF8(UpperCase(aSitename)), StringToUTF8(UpperCase(aSitename))]);
 
   { delete fileinfo table entries only if not referenced more than once }
   fFileInfoIDs := TList<Integer>.Create;
@@ -1463,6 +1847,8 @@ var
   i: Integer;
   fRec: TSQLFileInfoRecord;
   fCleanDate: TDateTime;
+  fSlowKicks: TArray<TStatSlowKickRecord>;
+  fSlowKick: TStatSlowKickRecord;
 begin
   while IsStatsDatabaseActive do
   begin
@@ -1479,13 +1865,18 @@ begin
       glStatRaceLock.Enter('Execute');
       try
         glStatRaceQueue := TQueue<TStatRaceRecord>.Create;
+        fSlowKicks := glSlowKickQueue.ToArray;
+        glSlowKickQueue.Clear;
       finally
         glStatRaceLock.Leave;
       end;
 
       //if the thread should stop and there are no more items to process, break the loop
-      if glWriteStatsThreadShouldStop and (fStatRaceQueue.Count = 0) then
+      if glWriteStatsThreadShouldStop and (fStatRaceQueue.Count = 0) and (Length(fSlowKicks) = 0) then
+      begin
+        fStatRaceQueue.Free;
         break;
+      end;
 
       if fStatRaceQueue.Count > 0 then
         Debug(dpSpam, Section, Format('Write %d stats entries to the DB', [fStatRaceQueue.Count]));
@@ -1497,6 +1888,8 @@ begin
           begin
             writeStatsToDB(fStatRaceQueue.Dequeue);
           end;
+          for fSlowKick in fSlowKicks do
+            _WriteSlowKick(fSlowKick);
           ORMStatsDB.DB.Commit;
         except
           on e: Exception do
@@ -1524,6 +1917,7 @@ begin
         begin
           i := 0;
           fCleanDate := IncDay(Today(), glDeleteAfterDays * -1);
+          ORMStatsDB.Delete(TSQLSlowKickRecord, 'TimeStamp < ?', [DateToIso8601(fCleanDate, False)]);
 
           // only delete 1000 at a time
           fRec := TSQLFileInfoRecord.CreateAndFillPrepare(ORMStatsDB.Client, 'TimeStamp < ? limit 1000', [DateToIso8601(fCleanDate, False)]);

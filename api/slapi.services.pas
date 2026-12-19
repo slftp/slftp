@@ -282,6 +282,10 @@ type
     /// POST /api/ranks/recalc
     /// Recalculates all ranks
     function RecalculateRanks: boolean;
+
+    /// GET /api/stats/slowkicks
+    /// Returns slow kick counts and FXP results per route (TargetSite '*' for all)
+    function GetSlowKickStats(const TargetSite, Period: RawUTF8): RawJSON;
   end;
 
   { Live Races API }

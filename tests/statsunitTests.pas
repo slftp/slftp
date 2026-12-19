@@ -16,6 +16,8 @@ type
     { Fills a fresh stats database with a release raced into two sections }
     procedure CreateFixture;
     procedure DeleteDbFiles;
+    { polls the race statistics of the source site until the writer thread stored aWanted }
+    function WaitForRaceStats(const aWanted: String): String;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -23,6 +25,10 @@ type
     procedure ReleaseListsEverySectionOfItsTransfers;
     procedure SectionFilterOnlyListsSelectedSections;
     procedure RecentTransfersAreOrderedByTransferRecord;
+    procedure ReleaseListIsLimitedByPeriodButCountsTheWholeRelease;
+    procedure ProcessedTransferKeepsItsSpeed;
+    procedure FxpResultsAreCountedPerRoute;
+    procedure DatabaseWithoutSpeedColumnIsUpgraded;
   end;
 
 implementation
@@ -181,6 +187,94 @@ begin
   // ordering by the file's first capture time would return misc.rar here
   CheckEquals('one.rar', JsonString(fJson, 'FileName'));
   CheckEquals(RELEASE_MULTI, JsonString(fJson, 'Release'));
+end;
+
+function TTestStatsRaceHistory.WaitForRaceStats(const aWanted: String): String;
+var
+  i: Integer;
+begin
+  Result := '';
+  // the writer thread stores queued entries once a second
+  for i := 1 to 100 do
+  begin
+    Result := String(StatsGetRaceStatsJson('SRC', 'DAY', True));
+    if Pos(aWanted, Result) > 0 then
+      Exit;
+    Sleep(100);
+  end;
+end;
+
+procedure TTestStatsRaceHistory.ReleaseListIsLimitedByPeriodButCountsTheWholeRelease;
+var
+  fJson: String;
+begin
+  // only one file of the release is newer than the start of the period
+  fJson := String(StatsGetRaceReleasesJson(1, 10, 1700000100, RELEASE_MULTI, ''));
+  CheckTrue(Pos('"TransferCount":4', fJson) > 0, 'the whole release must be counted: ' + fJson);
+
+  fJson := String(StatsGetRaceReleasesJson(1, 10, 1700000250, '', ''));
+  CheckEquals(0, Pos(RELEASE_MULTI, fJson), 'release without a file in the period: ' + fJson);
+  CheckTrue(Pos(RELEASE_OTHER, fJson) > 0, 'release with a file in the period: ' + fJson);
+end;
+
+procedure TTestStatsRaceHistory.ProcessedTransferKeepsItsSpeed;
+var
+  fJson: String;
+begin
+  statsProcessRace('SRC', 'DSTA', 'TV', 'Fresh.Release-GRP', 'fresh.rar', 5000000, 2048);
+
+  fJson := WaitForRaceStats('"outAvgSpeedKBs":2048');
+  CheckTrue(Pos('"outAvgSpeedKBs":2048', fJson) > 0, 'average speed missing: ' + fJson);
+  CheckTrue(Pos('"outPeakKBs":2048', fJson) > 0, 'peak speed missing: ' + fJson);
+
+  fJson := String(StatsGetRaceReleasesJson(1, 1, 0, 'Fresh.Release-GRP', ''));
+  CheckTrue(Pos('"AvgSpeedKBs":2048', fJson) > 0, 'release speed missing: ' + fJson);
+end;
+
+procedure TTestStatsRaceHistory.FxpResultsAreCountedPerRoute;
+var
+  i: Integer;
+  fJson: String;
+begin
+  statsRecordFxpOutcome('SRC', 'DSTA', foSuccess);
+  statsRecordFxpOutcome('SRC', 'DSTA', foSlowKick);
+  statsRecordFxpOutcome('SRC', 'DSTA', foFailed);
+
+  fJson := '';
+  for i := 1 to 100 do
+  begin
+    fJson := String(StatsGetSlowKickStatsJson('*', 'DAY'));
+    if Pos('"attempts":3', fJson) > 0 then
+      Break;
+    Sleep(100);
+  end;
+
+  CheckTrue(Pos('"attempts":3', fJson) > 0, 'three attempts expected: ' + fJson);
+  CheckTrue(Pos('"successful":1', fJson) > 0, 'one success expected: ' + fJson);
+  CheckTrue(Pos('"otherFailures":1', fJson) > 0, 'one other failure expected: ' + fJson);
+  CheckTrue(Pos('"count":1', fJson) > 0, 'one slow kick expected: ' + fJson);
+end;
+
+procedure TTestStatsRaceHistory.DatabaseWithoutSpeedColumnIsUpgraded;
+var
+  fDb: TSqlDataBase;
+  fJson: String;
+begin
+  statsUninit;
+  fDb := TSqlDataBase.Create(ExtractFilePath(ParamStr(0)) + DATABASEFOLDERNAME + PathDelim + DB_NAME);
+  try
+    fDb.Execute('ALTER TABLE StatsRecord DROP COLUMN SpeedKBs');
+  finally
+    fDb.Free;
+  end;
+  statsInit;
+
+  // the old transfers have no speed, new ones are stored with it
+  fJson := String(StatsGetRaceReleaseDetailsJson(RELEASE_MULTI, 1, 10, '', '', ''));
+  CheckTrue(Pos('"SpeedKBs":0', fJson) > 0, 'old transfers must be readable: ' + fJson);
+  statsProcessRace('SRC', 'DSTA', 'TV', 'Fresh.Release-GRP', 'fresh.rar', 5000000, 1024);
+  fJson := WaitForRaceStats('"outAvgSpeedKBs":1024');
+  CheckTrue(Pos('"outAvgSpeedKBs":1024', fJson) > 0, 'speed missing after the upgrade: ' + fJson);
 end;
 
 initialization

@@ -90,6 +90,12 @@ Stats (ApiStatsService)
 - GetRanks: Body {"SiteName":"..."}
 - SetRank: Body {"SiteName":"...", "Section":"...", "Score":<int>}
 - RecalculateRanks: Recalculates all ranks.
+- GetSlowKickStats: Body {"TargetSite":"*|SITE", "Period":"DAY|MONTH|YEAR"}. Returns "pairs" (slow kicks per target and
+  source site) and "routes" (FXP attempts, successes, other failures and last kick per route). Only transfers
+  ending with "452 Transfer terminated by external program" count as slow kicks.
+- GetRaceStats additionally returns inAvgSpeedKBs, outAvgSpeedKBs, inPeakKBs and outPeakKBs per site and
+  avgSpeedKBs and peakKBs per peer. 0 means no speed data.
+- The transfers of ApiRacesService carry SpeedKBs, the releases of GetRaceReleases AvgSpeedKBs.
 
 Races (ApiRacesService)
 - GetRaces: Body {"Page":<int>, "PageSize":<int>, "SinceUnix":<int>}

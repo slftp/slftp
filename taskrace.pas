@@ -2,7 +2,7 @@ unit taskrace;
 
 interface
 
-uses SyncObjs, tasksunit, pazo, Generics.Collections, dirlist;
+uses SyncObjs, tasksunit, pazo, Generics.Collections, dirlist, statsunit;
 
 type
   TPazoMkdirTask = class;
@@ -52,6 +52,12 @@ type
 
   TPazoRaceTask = class(TPazoTask)
   private
+    FFxpPending: Boolean; //< an FXP was started and its result is not counted yet
+
+    { Counts the result of the started FXP for the slow kick statistics, only once per start
+      @param(aOutcome how the attempt ended) }
+    procedure RecordFxpOutcome(const aOutcome: TFxpOutcome);
+
     { Finds out if the given response contains phrases that indicate the file is a dupe.
        @param(aResponse the response message)
        @returns(@true if the response means the file is a dupe, @false otherwise.)
@@ -75,18 +81,27 @@ type
     constructor Create(const netname, channel, site1, site2: String; pazo: TPazo; const aDependingOnDirlist: TDirList; const dir, filename: String; const filesize: Int64; const rank: integer);
     function Execute(slot: Pointer): boolean; override;
     function Name: String; override;
+    destructor Destroy; override;
   end;
 
 implementation
 
 uses
   Classes, Contnrs, StrUtils, kb, sitesunit, configunit, taskdel, DateUtils,
-  SysUtils, mystrings, statsunit, slstack, DebugUnit, queueunit, irc,
+  SysUtils, mystrings, slstack, DebugUnit, queueunit, irc,
   midnight, speedstatsunit, rulesunit, mainthread, mrdohutils, news, dirlist.helpers,
   globals, Math;
 
 const
   c_section = 'taskrace';
+
+// transfer speed for the race statistics, 0 if the duration is unknown
+function _SpeedKBs(const aFilesize: Int64; const aMilliseconds: Integer): Int64;
+begin
+  Result := 0;
+  if (aFilesize > 0) and (aMilliseconds > 0) then
+    Result := Round(aFilesize * 1000 / aMilliseconds / 1024);
+end;
 
 
 constructor TPazoPlainTask.Create(const netname, channel, site1, site2: String; pazo: TPazo);
@@ -1311,6 +1326,21 @@ begin
   self.filesize := filesize;
 end;
 
+destructor TPazoRaceTask.Destroy;
+begin
+  // the task can end on many error paths: a started FXP which did not succeed counts as failed
+  RecordFxpOutcome(foFailed);
+  inherited;
+end;
+
+procedure TPazoRaceTask.RecordFxpOutcome(const aOutcome: TFxpOutcome);
+begin
+  if not FFxpPending then
+    Exit;
+  FFxpPending := False;
+  statsRecordFxpOutcome(site1, site2, aOutcome);
+end;
+
 function GetSitePercent(const aSite: TPazoSite; const aDir: String): Integer;
 var
   dirList: TDirList;
@@ -1615,6 +1645,7 @@ begin
   Debug(dpMessage, c_section, '--> ' + tname);
 
   TryAgain:
+  RecordFxpOutcome(foFailed); // counts a started FXP which leads to another attempt
   if ((ps1.error) or (ps2.error) or (ps1.status = rssNuked) or (ps2.status = rssNuked) or (slshutdown)) then
   begin
     readyerror := True;
@@ -2600,6 +2631,7 @@ begin
   Debug(dpSpam, 'taskrace', '<-- RECEIVED: %s', [lastResponse]);
 
   started := Now;
+  FFxpPending := True;
   fLastSrcFileSize := -1;
   fLastSrcUploader := '';
   fLastDstFileSize := -1;
@@ -3330,6 +3362,7 @@ begin
           if (0 < Pos('Transfer terminated by external program', lastResponse)) then
           begin
             irc_Adderror(sdst.todotask, '<c4>[TRANSFER TERMINATED] slowkick?</c> TPazoRaceTask %s: %s %d %s', [sdst.Name, tname, lastResponseCode, AnsiLeftStr(lastResponse, 90)]);
+            RecordFxpOutcome(foSlowKick);
             readyerror := True;
             exit;
           end;
@@ -3411,6 +3444,7 @@ begin
 
   // *** transfer was successful! ***
   debug(dpSpam, c_section, 'File transfer ready %s->%s %s', [site1, site2, filename]);
+  RecordFxpOutcome(foSuccess);
   ended := Now;
   time_race := MilliSecondsBetween(ended, started);
   response := IntToStr(time_race);
@@ -3605,7 +3639,7 @@ begin
         irc_SendRACESTATS(tname + ' ' + speed_stat);
 
         // add stats to database
-        statsProcessRace(site1, site2, mainpazo.rls.section, mainpazo.rls.rlsname, filename, filesize);
+        statsProcessRace(site1, site2, mainpazo.rls.section, mainpazo.rls.rlsname, filename, filesize, _SpeedKBs(filesize, time_race));
       end;
     except
       on e: Exception do
