@@ -1705,6 +1705,13 @@ begin
       exit;
     end;
 
+    // waiting for ZNC can also take longer than the watchdog timeout
+    if fWatchdog <> nil then
+    begin
+      TWatchdogParticipant(fWatchdog).Beat;
+      TWatchdogParticipant(fWatchdog).SetInfo(status);
+    end;
+
     while (ReadLn(s, osszes, 1000)) do
     begin
       if not IrcProcessLine(s) then
