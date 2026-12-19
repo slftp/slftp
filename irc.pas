@@ -39,11 +39,12 @@ type
     FSocketWriteLock: TSlCriticalSection2;
     FPendingMessagesQueue: TThreadList<TIrcEchoItem>;
 
-    irc_last_read: TDateTime;
+    irc_last_read: TDateTime; //< time when the last line has been received from the server, see @code(irc_timeout); writes don't update it
     registered: Boolean;
     FWaitingForZncUpstream: Boolean; //< @true if ZNC told us it has no connection to the IRC server yet
     irc_last_written: tdatetime; //< time when @link(IrcSendPrivMessage) sent the last message, only used to pace the echo messages; unlike @link(FLastWriteTime), other writes don't update it
     FLastWriteTime: TDateTime; //< time when the last line has been sent to the server, see @link(SendKeepAlivePing)
+    FLastPingTime: TDateTime; //< time when @link(SendKeepAlivePing) sent the last PING
     lastservername: String;
     FCurrentIrcNick: String;
     flood: integer;
@@ -73,8 +74,9 @@ type
     function IrcProcessLine(s: String): Boolean;
     function IrcProcess: Boolean;
     function IrcPing(cumo: String): Boolean;
-    { Sends a PING to the server if nothing has been sent to it for 60 seconds. Bouncers like ZNC drop a client
-      they haven't received anything from for a while, even if the client is still busy reading a backlog.
+    { Sends a PING to the server if @link(isKeepAlivePingDue). Bouncers like ZNC drop a client they haven't
+      received anything from for a while, even if the client is still busy reading a backlog, and the answer
+      of a quiet server keeps a healthy connection from running into @code(irc_timeout).
       The PING carries the token of the last server PING, or a fixed token if none has been processed yet. }
     procedure SendKeepAlivePing;
     procedure IrcPrivMsg(const s: String);
@@ -681,7 +683,6 @@ begin
   Result := False;
   FSocketWriteLock.Enter('IrcWrite');
   try
-    irc_last_read := Now();
     FLastWriteTime := Now();
     try
       Result := WriteLn(Copy(s, 1, MaxInt));
@@ -767,8 +768,9 @@ end;
 
 procedure TMyIrcThread.SendKeepAlivePing;
 begin
-  if SecondsBetween(Now, FLastWriteTime) <= 60 then
+  if not isKeepAlivePingDue(Now, FLastWriteTime, irc_last_read, FLastPingTime) then
     exit;
+  FLastPingTime := Now;
 
   // don't wait for the first server PING: a thread that is behind right after connecting might not reach it in time
   if lastservername <> '' then
@@ -1513,8 +1515,6 @@ var
   fChanSettingsObj: TIrcChannelSettings;
   fMsg: String;
 begin
-  irc_last_read := Now();
-
   if echo_timestamp_ms then
     fMsg := Format('[%s] %s', [FormatDateTime('hh:nn:ss.zzz', Now), plainmsg])
   else

@@ -53,10 +53,25 @@ uses
     @returns(@true if it's ZNC's own 001 welcome, @false otherwise) }
   function isZncWelcomeWithoutUpstream(const aIrcdLine: String): Boolean;
 
+  { Checks whether an IRC connection has to send a PING: if nothing has been written for 60 seconds, or if nothing
+    has been read for 60 seconds and no PING has been sent since the last received line.
+    @param(aNow current time)
+    @param(aLastWrite time when the last line has been sent)
+    @param(aLastRead time when the last line has been received)
+    @param(aLastPing time when the last PING has been sent)
+    @returns(@true if a PING should be sent) }
+  function isKeepAlivePingDue(const aNow, aLastWrite, aLastRead, aLastPing: TDateTime): Boolean;
+
 implementation
 
 uses
-  mystrings;
+  DateUtils, mystrings;
+
+function isKeepAlivePingDue(const aNow, aLastWrite, aLastRead, aLastPing: TDateTime): Boolean;
+begin
+  Result := (SecondsBetween(aNow, aLastWrite) > 60)
+    or ((SecondsBetween(aNow, aLastRead) > 60) and (aLastPing <= aLastRead));
+end;
 
 
 procedure parseIrcINVITE(const aIrcdLine: String; out aChan, aNick: String);

@@ -34,12 +34,17 @@ type
     procedure TestZncWelcomeWithoutUpstream;
     procedure TestServerWelcomeIsNoZncWelcome;
     procedure TestZncOtherNumericIsNoZncWelcome;
+    // keepalive PING
+    procedure TestNoPingWhileReadingAndWriting;
+    procedure TestPingWhenNothingWritten;
+    procedure TestPingWhenNothingReadWhileWriting;
+    procedure TestOnlyOnePingPerQuietPeriod;
   end;
 
 implementation
 
 uses
-  SysUtils, irc.parse;
+  SysUtils, DateUtils, irc.parse;
 
 { TTestIrcParsingUnit }
 
@@ -207,6 +212,38 @@ procedure TTestIrcParsingUnit.TestZncOtherNumericIsNoZncWelcome;
 begin
   CheckFalse(isZncWelcomeWithoutUpstream(':irc.znc.in 464 slnick :Password required'));
   CheckFalse(isZncWelcomeWithoutUpstream(':someone!ident@host PRIVMSG slnick ::irc.znc.in 001 x'));
+end;
+
+procedure TTestIrcParsingUnit.TestNoPingWhileReadingAndWriting;
+var
+  fNow: TDateTime;
+begin
+  fNow := Now;
+  CheckFalse(isKeepAlivePingDue(fNow, IncSecond(fNow, -60), IncSecond(fNow, -60), 0));
+end;
+
+procedure TTestIrcParsingUnit.TestPingWhenNothingWritten;
+var
+  fNow: TDateTime;
+begin
+  fNow := Now;
+  CheckTrue(isKeepAlivePingDue(fNow, IncSecond(fNow, -61), IncSecond(fNow, -1), IncSecond(fNow, -61)));
+end;
+
+procedure TTestIrcParsingUnit.TestPingWhenNothingReadWhileWriting;
+var
+  fNow: TDateTime;
+begin
+  fNow := Now;
+  CheckTrue(isKeepAlivePingDue(fNow, IncSecond(fNow, -1), IncSecond(fNow, -61), IncSecond(fNow, -100)));
+end;
+
+procedure TTestIrcParsingUnit.TestOnlyOnePingPerQuietPeriod;
+var
+  fNow: TDateTime;
+begin
+  fNow := Now;
+  CheckFalse(isKeepAlivePingDue(fNow, IncSecond(fNow, -1), IncSecond(fNow, -90), IncSecond(fNow, -20)));
 end;
 
 
