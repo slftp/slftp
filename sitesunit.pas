@@ -45,8 +45,9 @@ type
   @value(sswIoftpd ioFTPD software)
   @value(sswRaidenftpd RaidenFTPD software)
   @value(sswPureFTPd, Pure-FTPd software)
+  @value(sswFerrisftpd FerrisFTPd software)
   }
-  TSiteSw = (sswUnknown, sswGlftpd, sswDrftpd, sswIoftpd, sswRaidenftpd, sswPureFTPd);
+  TSiteSw = (sswUnknown, sswGlftpd, sswDrftpd, sswIoftpd, sswRaidenftpd, sswPureFTPd, sswFerrisftpd);
 
   {
   @abstract(data channel PROTection level)
@@ -1255,6 +1256,7 @@ begin
     sswIoftpd: Result := 'ioFTPD';
     sswRaidenftpd: Result := 'RaidenFTPD';
     sswPureFTPd: Result := 'PureFTPd';
+    sswFerrisftpd: Result := 'FerrisFTPd';
   end;
 end;
 
@@ -1275,11 +1277,15 @@ begin
     Result := sswRaidenftpd;
   if fLowerCaseString = 'pureftpd' then
     Result := sswPureFTPd;
+  if fLowerCaseString = 'ferrisftpd' then
+    Result := sswFerrisftpd;
 
   //try to find FTPD software in FTP response messages
   if Result = sswUnknown then
   begin
-    if aString.Contains('glFTPd') then
+    if fLowerCaseString.Contains('ferrisftpd') then
+      Result := sswFerrisftpd
+    else if aString.Contains('glFTPd') then
       Result := sswGlftpd
     else if aString.Contains('DrFTPD') then
       Result := sswDrftpd
@@ -2116,6 +2122,13 @@ begin
         if fTRegExpr.Exec(aText) then
           Result := fTRegExpr.Match[2];
         end;
+      sswFerrisftpd:
+      begin
+        //ferrisftpd 0.1.50 (Rust FTP server)
+        fTRegExpr.Expression := '(ferrisftpd) ([0-9]+\.[0-9]+\.[0-9]+)';
+        if fTRegExpr.Exec(UnicodeString(aText)) then
+          Result := String(fTRegExpr.Match[2]);
+      end;
       sswRaidenftpd, sswPureFTPd:
         //no way to find out the version.
       else
@@ -2332,7 +2345,8 @@ begin
       tryToGetSiteSoftwareAndVersionFromLastResponse;
   end;
 
-  if fDoCheckSiteSoftware then //did not work, try something else
+  //did not work, try something else; only SITE VERS tells the ferrisftpd version
+  if fDoCheckSiteSoftware or ((site.sw = sswFerrisftpd) and (site.swVersion = '')) then
   begin
     //try SITE VERS
     if not Send('SITE VERS') then
@@ -2465,7 +2479,7 @@ begin
         ((lastResponseCode = 530) and (0 <> Pos('your maximum number of connections', lastResponse))) or
         ((lastResponseCode = 530) and (0 <> Pos('The site is full', lastResponse)))) then
       begin
-        if site.sw = sswGlftpd then
+        if site.sw in [sswGlftpd, sswFerrisftpd] then
         begin
           DestroySocket(False);
           Result := LoginBnc(i, False);

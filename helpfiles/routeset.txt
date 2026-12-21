@@ -26,7 +26,7 @@ Named parameters (optional wilcards filters):
   Destination ftpd softwares
 
 XX for countries is for example .fr, .hu, ...
-XX for ftpd softwares can be GLFTPD, IOFTPD or DRFTPD
+XX for ftpd softwares can be GLFTPD, IOFTPD, DRFTPD or FERRISFTPD
 
 -a/--apply
   Really apply changes. For safety when using wildcards the changes are not

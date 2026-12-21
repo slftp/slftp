@@ -20,6 +20,8 @@ type
     procedure TestParseSiteSoftwareIOFTPDVERS1;
     procedure TestParseSiteSoftwareRaidenFTPDBANNER1;
     procedure TestParseSiteSoftwarePureFTPDBANNER1;
+    procedure TestParseSiteSoftwareFERRISFTPDStat1;
+    procedure TestParseSiteSoftwareFERRISFTPDVERS1;
   end;
 
 implementation
@@ -149,6 +151,30 @@ begin
 
   fSiteSoftware := StringToSiteSoftWare(fText);
   CheckEquals(SiteSoftWareToString(sswPureFTPd), SiteSoftWareToString(fSiteSoftware));
+end;
+
+procedure TTestSitesunit.TestParseSiteSoftwareFERRISFTPDStat1;
+var
+  fText: String;
+begin
+  fText := '211- FerrisFTPd Status:' + sLineBreak +
+    ' Connected to 127.0.0.1' + sLineBreak +
+    ' Logged in' + sLineBreak +
+    '211 End of status.';
+
+  CheckEquals(SiteSoftWareToString(sswFerrisftpd), SiteSoftWareToString(StringToSiteSoftWare(fText)));
+end;
+
+procedure TTestSitesunit.TestParseSiteSoftwareFERRISFTPDVERS1;
+var
+  fText: String;
+  fSiteSoftware: TSiteSW;
+begin
+  fText := '200 ferrisftpd 0.1.50 (Rust FTP server) +TLS(OpenSSL 3.5.1 1 Jul 2025) +crc32fast(1.4.2)';
+
+  fSiteSoftware := StringToSiteSoftWare(fText);
+  CheckEquals(SiteSoftWareToString(sswFerrisftpd), SiteSoftWareToString(fSiteSoftware));
+  CheckEquals('0.1.50', ParseSiteSoftwareVersionFromString(fSiteSoftware, fText));
 end;
 
 initialization

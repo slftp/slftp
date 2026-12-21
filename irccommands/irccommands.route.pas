@@ -122,12 +122,12 @@ begin
   end;
   if (sw1 <> '') and (StringToSiteSoftWare(sw1) = sswUnknown) then
   begin
-    irc_addtext(Netname, Channel, '<c4><b>Hey dude, %s is not a valid ftp server software.</b>. Must be one of GLFTPD, IOFTPD, DRFTPD.</c>', [sw1]);
+    irc_addtext(Netname, Channel, '<c4><b>Hey dude, %s is not a valid ftp server software.</b>. Must be one of GLFTPD, IOFTPD, DRFTPD, FERRISFTPD.</c>', [sw1]);
     exit;
   end;
   if (sw2 <> '') and (StringToSiteSoftWare(sw2) = sswUnknown) then
   begin
-    irc_addtext(Netname, Channel, '<c4><b>Hey dude, %s is not a valid ftp server software.</b>. Must be one of GLFTPD, IOFTPD, DRFTPD.</c>', [sw2]);
+    irc_addtext(Netname, Channel, '<c4><b>Hey dude, %s is not a valid ftp server software.</b>. Must be one of GLFTPD, IOFTPD, DRFTPD, FERRISFTPD.</c>', [sw2]);
     exit;
   end;
 

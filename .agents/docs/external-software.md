@@ -29,6 +29,8 @@ branches scattered through [`taskrace.pas`](../../taskrace.pas) for the PRET and
   (Pure-FTPd) daemons that occasionally show up on scene sites. slFtp recognizes them (`sswIoftpd`,
   `sswRaidenftpd`, `sswPureFTPd`) but has far less daemon-specific handling for them than for glFTPd and
   DrFTPD — treat any bug involving them as likely under-tested.
+- **FerrisFTPd** — a glFTPd-compatible daemon written in Rust; slFtp treats `sswFerrisftpd` like
+  `sswGlftpd`. Its banner is configurable, so it is recognized by its `STAT` and `SITE VERS` replies.
 
 When writing code that behaves differently per daemon, branch on `TSite.sw` (see `sitesunit.pas`)
 rather than sniffing banners or error strings ad hoc elsewhere.

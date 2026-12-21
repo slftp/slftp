@@ -1305,7 +1305,7 @@ begin
     irc_addtext(Netname, Channel, 'Site <b>%s</b> is offline do a bnctest.... hand a sec!', [site.Name]);
   end;
 
-  if site.GetSw <> sswGlftpd then
+  if not (site.GetSw in [sswGlftpd, sswFerrisftpd]) then
   begin
     irc_addtext(Netname, Channel, 'This command is currently only for GrayLine FTPD%ss.', [Chr(39)]);
     exit;

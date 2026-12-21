@@ -70,6 +70,7 @@
     {+} Statistics record transfer speeds and slow kicks
     {#} irc_timeout drops a silent IRC connection again; keepalive writes no longer reset it
     {#} Watchdog no longer reports an IRC thread as stalled while it waits for ZNC
+    {+} FerrisFTPd is detected as site software (with its version) and handled like glFTPd.
 
 --=============================( SLFTP v1.5.11 )==================================-
     {^} Switch IMDb lookups to the IMDb GraphQL API

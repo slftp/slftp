@@ -1971,7 +1971,7 @@ begin
 
   //in case of reverse FXP, if glFTPD is the destination, glFTPd requires the RETR command to be issued at the source before it acts
   //else we cannot read a response from STOR (will timeout and cause "can't open data connection")
-  fNeedsImmediateRETR := fUseReverseFXP and (sdst.site.sw = sswGlftpd);
+  fNeedsImmediateRETR := fUseReverseFXP and (sdst.site.sw in [sswGlftpd, sswFerrisftpd]);
 
   if fUseReverseFXP then
   begin
