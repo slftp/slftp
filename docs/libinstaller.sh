@@ -8,6 +8,8 @@
 ##############
 # changelog
 # now       + Visit Changelog on : https://gitlab.com/slftp/slftp/-/commits/dev/docs/libinstaller.sh
+# v20261231 # bugfix for MariaDB version listing and download (downloads.mariadb.com is no longer available)
+#           ^ switched MIRROR_MARIADB to archive.mariadb.org and discover versions from the archive index
 # v20260312 # bugfix for OpenSSL version listing (openssl-library.org no longer provides GitHub release URLs)
 #           ^ switched MIRROR_OPENSSL to GitHub releases API for reliable version discovery
 #           ^ restricted OpenSSL versions to 1.1.x and 3.6+
@@ -42,7 +44,7 @@ MIRROR_SQLITE="https://www.sqlite.org/download.html"
 
 MIRROR_MYSQL="https://github.com/mysql/mysql-server"
 
-MIRROR_MARIADB="http://downloads.mariadb.com/Connectors/c/"
+MIRROR_MARIADB="https://archive.mariadb.org"
 
 ###
 # end of config - if you know what you are doing, keep going.
@@ -367,9 +369,8 @@ function func_mysql_dlinst {
 }
 
 function func_mariadb {
-  MARIADB_VERSION=$(wget -O- -q "$MIRROR_MARIADB" | grep connector | tail -n1 | grep -o -E "connector[^\"]+" | head -n1)
-  MARIADB_FILES="mariadb-${MARIADB_VERSION}-src.tar.gz"
-  #http://downloads.mariadb.com/Connectors/c/connector-c-3.0.7/mariadb-connector-c-3.0.7-src.tar.gz
+  MARIADB_FILES=$(wget -O- -q "$MIRROR_MARIADB/" | grep -o -E 'connector-c-[0-9]+\.[0-9]+\.[0-9]+/' | sed 's#/$##' | grep -E '^connector-c-3\.' | sort -u -V | tail -n 10 | sed 's#^#mariadb-#; s#$#-src.tar.gz#' | tr '\n' ' ' | sed 's/ $//')
+  #https://archive.mariadb.org/connector-c-3.4.12/mariadb-connector-c-3.4.12-src.tar.gz
   i=0
   echo "Available MariaDB versions:"
   for FILE in $MARIADB_FILES; do
@@ -389,17 +390,17 @@ function func_mariadb {
       echo "Invalid input. Has to be a valid number."
     else
       if ! [[ "$REPLY" == 0 ]]; then
-        echo "$MARIADB_FILES" | cut -d' ' -f"$REPLY"
         MARIADB_FILE=$(echo "$MARIADB_FILES" | cut -d' ' -f"$REPLY")
-        echo "$MARIADB_FILE"
         MARIADB_FILENAME=$(basename "$MARIADB_FILE")
+        MARIADB_VERSION="${MARIADB_FILENAME#mariadb-}"
+        MARIADB_VERSION="${MARIADB_VERSION%-src.tar.gz}"
       fi
     fi
   done
 }
 
 function func_mariadb_dlinst {
-  wget "${MIRROR_MARIADB}/${MARIADB_VERSION}/${MARIADB_FILE}" -O "$DEVDIR/$MARIADB_FILENAME"
+  wget "${MIRROR_MARIADB}/${MARIADB_VERSION}/${MARIADB_FILENAME}" -O "$DEVDIR/$MARIADB_FILENAME"
 
   MARIADB_CHKSUM=$(wget -O- -q "${MIRROR_MARIADB}/${MARIADB_VERSION}/sha256sums.txt" | grep "$MARIADB_FILENAME" | cut -d' ' -f1)
   if ! [[ "$(sha256sum "$DEVDIR/${MARIADB_FILENAME}" | cut -d' ' -f1)" == "$MARIADB_CHKSUM" ]]; then
@@ -425,9 +426,7 @@ function func_mariadb_dlinst {
     MARIADB_LIBNAME="${MARIADB_FILENAME%.*}"
   elif [ -d "$DEVDIR/${MARIADB_FILENAME%.*.*}" ]; then
     cd "$DEVDIR/${MARIADB_FILENAME%.*.*}" || exit
-    MARIADB_LIBNAME="${MARIADB_FILENAME%.*}"
-  elif [ -d "$DEVDIR/${MARIADB_FILENAME%.*}" ]; then
-    cd "$DEVDIR/${MARIADB_FILENAME%.*.*}" || exit
+    MARIADB_LIBNAME="${MARIADB_FILENAME%.*.*}"
   else
     echo "[-] ERROR: Could _NOT_ find extracted directory."
     exit 0
